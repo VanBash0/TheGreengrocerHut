@@ -1,0 +1,197 @@
+#include "/Engine/Private/ScreenPass.ush"
+#include "/StylizedPostFX/StylizedCommon.ush"
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+
+float2 SvPositionToViewportUV(float2 SvPos)
+{
+	return (SvPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+}
+
+float KernelSizeMin;
+float KernelSizeMax;
+float DepthThresholdStart;
+float DepthThresholdEnd;
+float NormalThresholdStart;
+float NormalThresholdEnd;
+float OutlineMinDist;
+float OutlineMaxDist;
+float Intensity;
+uint  IgnoredStencil;
+uint  bSkipFoliage;
+
+float4 LaplacianNormalDepth(float2 UV, float2 Texel, float KernelSize)
+{
+	float K = floor(KernelSize);
+	if (K < 2.0)
+	{
+		return 0;
+	}
+
+	float Half   = floor(K * 0.5);
+	float HalfSq = K * K * 0.25;
+
+	float3 N = 0;
+	float  D = 0;
+	float  Count = 0;
+
+	for (float y = -Half; y <= Half; y++)
+	{
+		for (float x = -Half; x <= Half; x++)
+		{
+			float2 C = float2(x, y);
+			if (dot(C, C) > HalfSq)
+			{
+				continue;
+			}
+
+			Count++;
+			float2 SampleUV = UV + Texel * C;
+			N -= ReadWorldNormal(SampleUV);
+			D -= ReadSceneDepth(SampleUV);
+		}
+	}
+
+	N += ReadWorldNormal(UV) * Count;
+	D += ReadSceneDepth(UV)  * Count;
+
+	float Inv = 1.0 / (Count - 1.0);
+	return float4(N * Inv, D * Inv);
+}
+
+float ComputeOutline(float2 UV)
+{
+	float Depth = ReadSceneDepth(UV);
+	float Fade  = InvLerpSat(OutlineMaxDist, OutlineMinDist, Depth);
+
+	float4 L = LaplacianNormalDepth(UV, View.ViewSizeAndInvSize.zw, lerp(KernelSizeMin, KernelSizeMax, Fade));
+
+	float NormalFactor = InvLerpSat(NormalThresholdStart, NormalThresholdEnd, MaxComponent(L.rgb));
+	float DepthFactor  = InvLerpSat(DepthThresholdStart,  DepthThresholdEnd,  L.a);
+	float Outline      = 1.0 - saturate(NormalFactor * DepthFactor);
+
+	bool bIgnoredObject = ReadStencil(UV) == IgnoredStencil && Depth >= ReadCustomDepth(UV);
+	bool bFoliage       = bSkipFoliage != 0 && ReadShadingModel(UV) == SHADINGMODELID_TWOSIDED_FOLIAGE;
+
+	return (bIgnoredObject || bFoliage) ? 0.0 : Outline;
+}
+
+void OutlineMaskPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 BufferUV = ViewportUVToBufferUV(SvPositionToViewportUV(SvPosition.xy));
+	OutColor = float4(ComputeOutline(BufferUV) * Intensity, 0, 0, 1);
+}
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D    SceneColorTexture;
+SamplerState SceneColorSampler;
+Texture2D    OutlineMaskTexture;
+SamplerState OutlineMaskSampler;
+Texture2D    NoiseTexture;
+SamplerState NoiseSampler;
+
+float3 OutlineColor;
+float  OutlineBrightness;
+uint   bUseSceneColor;
+uint   SceneColorSearchRadius;
+float  SceneColorDepthTolerance;
+uint   bNoiseEnabled;
+float  NoiseTextureSize;
+float  NoiseStrength;
+float  NoiseMinDist;
+float  NoiseMaxDist;
+
+float2 ViewportUVToInputUV(float2 ViewportUV)
+{
+	return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+}
+
+float WorldAlignedNoise(float3 WorldPos, float3 N)
+{
+	float3 P = WorldPos / NoiseTextureSize;
+	float3 W = abs(N);
+
+	float AlongX = NoiseTexture.Sample(NoiseSampler, P.yz * float2(1, -1)).r;
+	float AlongY = NoiseTexture.Sample(NoiseSampler, P.xz * float2(1, -1)).r;
+	float AlongZ = NoiseTexture.Sample(NoiseSampler, P.xy).r;
+
+	return lerp(lerp(AlongY, AlongX, W.x), AlongZ, W.z);
+}
+
+float3 FindLineOwnerColor(float2 ViewportUV)
+{
+	float2 BufferUV    = ViewportUVToBufferUV(ViewportUV);
+	float2 BufferTexel = View.BufferSizeAndInvSize.zw;
+	float2 ColorUV     = ViewportUVToInputUV(ViewportUV);
+	int R              = (int)SceneColorSearchRadius;
+
+	float BestDepth = 1e30;
+	for (int y = -R; y <= R; y++)
+	{
+		for (int x = -R; x <= R; x++)
+		{
+			BestDepth = min(BestDepth, ReadSceneDepth(BufferUV + float2(x, y) * BufferTexel));
+		}
+	}
+
+	float  MaxDelta = BestDepth * SceneColorDepthTolerance;
+	float3 Sum      = 0;
+	float  Count    = 0;
+
+	for (int y2 = -R; y2 <= R; y2++)
+	{
+		for (int x2 = -R; x2 <= R; x2++)
+		{
+			float2 O = float2(x2, y2);
+			float  D = ReadSceneDepth(BufferUV + O * BufferTexel);
+			if (D - BestDepth <= MaxDelta)
+			{
+				Sum   += SceneColorTexture.SampleLevel(SceneColorSampler, ColorUV + O * Input_ExtentInverse, 0).rgb;
+				Count += 1;
+			}
+		}
+	}
+
+	return Sum / max(Count, 1.0);
+}
+
+void OutlineCompositePS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ViewportUV = SvPositionToViewportUV(SvPosition.xy);
+	float4 SceneColor = SceneColorTexture.SampleLevel(SceneColorSampler, ViewportUVToInputUV(ViewportUV), 0);
+
+	float Offset = 0;
+	if (bNoiseEnabled != 0)
+	{
+		float2 BufferUV = ViewportUVToBufferUV(ViewportUV);
+		float  Noise    = WorldAlignedNoise(ReadWorldPosition(BufferUV), ReadWorldNormal(BufferUV)) * 2.0 - 1.0;
+		float  Fade     = InvLerpSat(NoiseMaxDist, NoiseMinDist, ReadSceneDepth(BufferUV));
+		Offset = Noise * NoiseStrength * Fade;
+	}
+
+	float2 MaskViewportUV = ViewportUV + Offset;
+	float  Mask = saturate(OutlineMaskTexture.SampleLevel(OutlineMaskSampler, ViewportUVToInputUV(MaskViewportUV), 0).r);
+
+	if (Mask <= 0.001)
+	{
+		OutColor = SceneColor;
+		return;
+	}
+
+	float3 LineColor = OutlineColor;
+	if (bUseSceneColor != 0)
+	{
+		LineColor = FindLineOwnerColor(MaskViewportUV);
+	}
+
+	OutColor = float4(lerp(SceneColor.rgb, LineColor * OutlineBrightness, Mask), SceneColor.a);
+}

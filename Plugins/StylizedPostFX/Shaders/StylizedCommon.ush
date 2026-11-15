@@ -1,0 +1,50 @@
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+
+float InvLerpSat(float A, float B, float V)
+{
+	return saturate((V - A) / (B - A));
+}
+
+float MaxComponent(float3 V)
+{
+	return max(V.x, max(V.y, V.z));
+}
+
+float3 ReadWorldNormal(float2 UV)
+{
+	float3 Encoded = Texture2DSampleLevel(SceneTexturesStruct.GBufferATexture, SceneTexturesStruct_GBufferATextureSampler, UV, 0).xyz;
+	return normalize(DecodeNormal(Encoded));
+}
+
+float ReadSceneDepth(float2 UV)
+{
+	return CalcSceneDepth(UV);
+}
+
+float ReadCustomDepth(float2 UV)
+{
+	return CalcSceneCustomDepth(UV);
+}
+
+uint ReadStencil(float2 UV)
+{
+	int2 Pixel = int2(UV * View.BufferSizeAndInvSize.xy);
+	return SceneTexturesStruct.CustomStencilTexture.Load(int3(Pixel, 0)) STENCIL_COMPONENT_SWIZZLE;
+}
+
+uint ReadShadingModel(float2 UV)
+{
+	float Packed = Texture2DSampleLevel(SceneTexturesStruct.GBufferBTexture, SceneTexturesStruct_GBufferBTextureSampler, UV, 0).a;
+	return DecodeShadingModelId(Packed);
+}
+
+float3 ReadWorldPosition(float2 UV)
+{
+	float  DeviceZ = LookupDeviceZ(UV);
+	float2 Pixel   = UV * View.BufferSizeAndInvSize.xy;
+	float3 TranslatedWorld = SvPositionToTranslatedWorld(float4(Pixel, DeviceZ, 1));
+	return DFHackToFloat(DFFastSubtract(TranslatedWorld, PrimaryView.PreViewTranslation));
+}

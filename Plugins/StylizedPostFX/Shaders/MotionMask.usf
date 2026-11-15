@@ -1,0 +1,66 @@
+// Общая маска движения: одна на кадр, её читают разные эффекты.
+//   R — движение на экране (камера + объекты): «картинка в этом пикселе едет»
+//   G — только движение объектов (без вклада камеры)
+// Плавная во времени: смешивается со своей историей прошлого кадра (с репроекцией).
+
+#include "/Engine/Private/ScreenPass.ush"
+#include "/StylizedPostFX/StylizedCommon.ush"
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+
+Texture2D    HistoryTexture;
+SamplerState HistorySampler;
+uint         bHasHistory;
+
+float MinSpeed;     // высот экрана в секунду
+float MaxSpeed;
+float RiseSpeed;
+float FallSpeed;
+
+void MotionMaskPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ViewportUV = (SvPosition.xy - Output_ViewportMin) * Output_ViewportSizeInverse;
+	float2 BufferUV   = ViewportUVToBufferUV(ViewportUV);
+	float2 NDC        = (ViewportUV * 2 - 1) * float2(1, -1);   // ScreenPos движка: -1..1, Y вверх
+
+	// Движение от камеры: где этот пиксель был в прошлом кадре, если сам объект стоит
+	float  DeviceZ   = LookupDeviceZ(BufferUV);
+	float4 PrevClip  = mul(float4(NDC, DeviceZ, 1), View.ClipToPrevClip);
+	float2 CameraVel = NDC - PrevClip.xy / PrevClip.w;
+
+	// Движение от объекта: velocity-буфер пишут только движущиеся объекты (x == 0 — не записан)
+	float4 Encoded  = SceneTexturesStruct.GBufferVelocityTexture.SampleLevel(SceneTexturesStruct.PointClampSampler, BufferUV, 0);
+	bool   bWritten = Encoded.x > 0;
+	float2 TotalVel  = bWritten ? DecodeVelocityFromTexture(Encoded).xy : CameraVel;
+	float2 ObjectVel = bWritten ? TotalVel - CameraVel : float2(0, 0);
+
+	// NDC-смещение за кадр -> высоты экрана в секунду
+	float  Aspect = View.ViewSizeAndInvSize.x * View.ViewSizeAndInvSize.w;
+	float  InvDt  = 1.0 / max(View.DeltaTime, 1e-4);
+	float2 ToScreen = 0.5 * float2(Aspect, 1) * InvDt;
+
+	float2 Current = float2(
+		smoothstep(MinSpeed, MaxSpeed, length(TotalVel  * ToScreen)),
+		smoothstep(MinSpeed, MaxSpeed, length(ObjectVel * ToScreen)));
+
+	// История: берём значение из места, где пиксель был в прошлом кадре
+	float2 Previous = Current;
+	if (bHasHistory != 0)
+	{
+		float2 PrevViewportUV = ViewportUV - TotalVel * float2(0.5, -0.5);
+		float2 PrevUV = (Output_ViewportMin + saturate(PrevViewportUV) * Output_ViewportSize) * Output_ExtentInverse;
+		Previous = HistoryTexture.SampleLevel(HistorySampler, PrevUV, 0).rg;
+	}
+
+	// Быстро нарастает, медленно гаснет; не зависит от FPS
+	float2 Rate   = float2(Current.x > Previous.x ? RiseSpeed : FallSpeed,
+	                       Current.y > Previous.y ? RiseSpeed : FallSpeed);
+	float2 Alpha  = 1.0 - exp(-Rate * View.DeltaTime);
+	float2 Result = lerp(Previous, Current, Alpha);
+
+	OutColor = float4(Result, 0, 1);
+}

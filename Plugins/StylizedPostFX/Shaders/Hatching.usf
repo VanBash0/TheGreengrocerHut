@@ -1,0 +1,269 @@
+#include "/Engine/Private/ScreenPass.ush"
+#include "/StylizedPostFX/StylizedCommon.ush"
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D SceneColorTexture;
+SamplerState SceneColorSampler;
+
+Texture2D PaperTexture;
+SamplerState PaperSampler;
+
+uint bPaperEnabled;
+float PaperTextureSize;
+float PaperIntensity;
+uint  bPaperWorldSpace;
+float PaperScreenScale;
+float PaperThicknessAmount;
+float PaperBackgroundOpacity;
+
+float4 LayerMask[4];     // x=MinLightness y=MaxLightness z=Enabled w=Opacity
+float4 LayerLines[4];    // x=LineCount    y=LineAngle    z=Thickness w=Softness
+float4 LayerVoronoi[4];  // x=Density      y=Seed         z=MaxRotation w=Skew
+float4 LayerExtra[4];    // x=DensityVariation y=UseAO
+
+uint  bHardMask;
+float ResolutionScale;
+float2 HatchOffset;      // сдвиг узора от поворота камеры (0, если галочка выключена)
+Texture2D    MotionMaskTexture;   // R — движение на экране, G — движение объектов
+SamplerState MotionMaskSampler;
+uint         bMotionEnabled;
+float        MotionThicken;
+
+uint   bWorldAligned;
+float  WorldScale;
+float  WorldProjectionContrast;
+float  TotalBlack;
+float  TotalBlackSoftness;
+
+float ShadowDepthOpacity;
+float ShadowDepthPower;
+float ShadowDepthPaperNoise;
+
+float HatchMinDist;
+float HatchMaxDist;
+float MinAO;
+float MaxAO;
+
+float3 HatchColor;
+float HatchBrightness;
+uint bUseSceneColor;
+
+float2 SvPositionToViewportUV(float2 SvPos)
+{
+    return (SvPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+}
+
+float2 ViewportUVToInputUV(float2 ViewportUV)
+{
+    return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+}
+
+float2 Rotate2D(float2 V, float Turns)
+{
+    float a = Turns * 2 * PI;
+    return float2(V.x * cos(a) - V.y * sin(a),
+                  V.x * sin(a) + V.y * cos(a));
+
+}
+
+float HatchLine(float2 ScreenPos, float2 LightDir, float LineCount, float LineAngle,
+                float Thickness, float Softness, float Opacity, float LitMask, float NoiseAngle)
+{
+    float2 Dir = Rotate2D(normalize(Rotate2D(LightDir, LineAngle)), NoiseAngle);
+    float D = dot(ScreenPos, Dir) * LineCount;
+    float T = abs(frac(D) * 2 - 1);
+    float Line = 1 - saturate((T - Thickness) / Softness);
+    return saturate(Line * (1 - LitMask)) * Opacity;
+}
+
+// Случайные числа ячейки Voronoi (видео 6:11–10:43).
+// Ячейки вытянуты вдоль штриха: UV поворачиваем в оси «свет / поперёк света», одну ось растягиваем,
+// другую сжимаем (площадь ячейки сохраняется) и поворачиваем обратно.
+// Возвращает x — для поворота линий, y — для густоты линий (оба 0..1).
+float2 VoronoiRandom(float2 ScreenPos, float2 LayerDir, float Density, float Seed, float Skew)
+{
+    float2 Tangent = float2(-LayerDir.y, LayerDir.x);                     // перпендикуляр к направлению света = вдоль штриха
+    float2 R = float2(dot(ScreenPos, LayerDir), dot(ScreenPos, Tangent)); // UV в осях света
+    R *= float2(Skew, 1.0 / Skew);                                        // ячейки длиннее вдоль штриха
+    float2 P = R.x * LayerDir + R.y * Tangent;                            // обратно в экран
+
+    float S = frac(Seed * 17.123449f) * 1000.0f;
+    float3 Offset = frac(float3(17.123449, 31.4159, 76.543213) * S);
+    float3 Cell = MaterialExpressionVectorNoise(float3(P, 0) * Density + Offset, 1, 4, false, 300).xyz; // Voronoi: позиция ячейки
+    return MaterialExpressionVectorNoise(Cell, 1, 0, false, 300).xy;                                    // Cellnoise: случайные 0..1
+}
+
+float CheapContrast(float In, float Contrast)
+{
+    return saturate(lerp(-Contrast, 1 + Contrast, In));
+}
+
+// То же для мирового режима: Voronoi в 3D по мировой позиции (без вытягивания — у трипланара нет одного направления)
+float2 VoronoiRandom3D(float3 Pos, float Density, float Seed)
+{
+    float S = frac(Seed * 17.123449f) * 1000.0f;
+    float3 Offset = frac(float3(17.123449, 31.4159, 76.543213) * S);
+    float3 Cell = MaterialExpressionVectorNoise(Pos * Density + Offset, 1, 4, false, 300).xyz;
+    return MaterialExpressionVectorNoise(Cell, 1, 0, false, 300).xy;
+}
+
+// Нормализация 2D с защитой от нуля (свет параллелен оси плоскости)
+float2 SafeNormalize2D(float2 V)
+{
+    return dot(V, V) > 1e-8 ? normalize(V) : float2(1, 0);
+}
+
+// Сырое значение бумаги 0..1 (0.5 если бумаги нет).
+// Экранный режим (как в видео): бумага — лист поверх экрана, не тянется по геометрии и не рвётся на краях объектов.
+// Мировой режим: трипланар по миру.
+float PaperRaw(float2 ScreenPos, float3 WorldPos, float3 N)
+{
+    if (bPaperEnabled == 0) { return 0.5; }
+
+    if (bPaperWorldSpace == 0)
+    {
+        return PaperTexture.Sample(PaperSampler, ScreenPos * PaperScreenScale).r;
+    }
+
+    float3 P = WorldPos / PaperTextureSize;
+    float3 W = abs(N);
+
+    // SampleLevel 0: у трипланара на краях объектов производные UV скачут -> мип «проваливается» и даёт полосы
+    float AlongX = PaperTexture.SampleLevel(PaperSampler, P.yz * float2(1, -1), 0).r;
+    float AlongY = PaperTexture.SampleLevel(PaperSampler, P.xz * float2(1, -1), 0).r;
+    float AlongZ = PaperTexture.SampleLevel(PaperSampler, P.xy, 0).r;
+
+    return lerp(lerp(AlongY, AlongX, W.x), AlongZ, W.z);
+}
+
+float Lighting(float2 BufferUV, float3 SceneColor)
+{
+    FGBufferData GB = GetGBufferData(BufferUV);
+    float3 L = SceneColor / max(GB.BaseColor, 0.01);
+    return MaxComponent(L);
+}
+
+void HatchingPS(noperspective float4 UVAndScreenPos : TEXCOORD0,
+                FStereoPSInput StereoInput,
+                float4 SvPosition : SV_POSITION,
+                out float4 OutColor : SV_Target0)
+{
+    float2 ViewportUV = SvPositionToViewportUV(SvPosition.xy);
+    float2 BufferUV = ViewportUVToBufferUV(ViewportUV);
+    float4 SceneColor = SceneColorTexture.SampleLevel(SceneColorSampler, ViewportUVToInputUV(ViewportUV), 0);
+   
+    float Aspect = View.ViewSizeAndInvSize.x * View.ViewSizeAndInvSize.w;
+    // + HatchOffset: при повороте камеры узор сдвигается вместе с картинкой и «стоит» в мире
+    float2 ScreenPos = (ViewportUV - 0.5) * float2(Aspect, -1) + HatchOffset;
+    
+    float3 SunWorld = View.AtmosphereLightDirection[0].xyz;
+    float2 LightView = mul(float4(SunWorld, 0), View.TranslatedWorldToView).xy;
+
+    float2 LightDir = dot(LightView, LightView) > 1e-8 ? normalize(LightView) : float2(1, 0);
+    
+    float Depth = ReadSceneDepth(BufferUV);
+    float DistFade = InvLerpSat(HatchMaxDist, HatchMinDist, Depth);
+    
+    float Light = Lighting(BufferUV, SceneColor.rgb);
+    
+    float AO = CalcSceneAO(BufferUV);
+    float AOFactor = InvLerpSat(MinAO, MaxAO, AO);
+    
+    float3 WorldNormal = ReadWorldNormal(BufferUV);
+    float3 WorldPos    = ReadWorldPosition(BufferUV);
+    float  Paper       = PaperRaw(ScreenPos, WorldPos, WorldNormal);   // 0..1
+    float  PaperThick  = CheapContrast(Paper, PaperIntensity) * PaperThicknessAmount * (bPaperEnabled != 0 ? 1.0 : 0.0);
+
+    float3 SunN = dot(SunWorld, SunWorld) > 1e-8 ? normalize(SunWorld) : float3(0, 0, 1);  // нет солнца -> без NaN
+
+    // Движение: на экране штрихи плывут при любом движении картинки (R),
+    // в мире — только на движущихся объектах (G). В движении линии сливаются в пятно, тон сохраняется.
+    float Motion = 0;
+    if (bMotionEnabled != 0)
+    {
+        float2 M = MotionMaskTexture.SampleLevel(MotionMaskSampler, ViewportUVToInputUV(ViewportUV), 0).rg;
+        Motion = saturate((bWorldAligned != 0 ? M.g : M.r) * MotionThicken);
+    }
+
+    // Мировой режим: координаты и веса трипланара (как MF_HatchingLine_World)
+    float3 WorldP = WorldPos / WorldScale;
+    float  WeightX = CheapContrast(abs(WorldNormal.x), WorldProjectionContrast);   // грань смотрит вдоль X -> плоскость YZ
+    float  WeightZ = CheapContrast(abs(WorldNormal.z), WorldProjectionContrast);   // грань смотрит вдоль Z -> плоскость XY
+
+    float Hatch = 0;
+    [unroll]
+    for (int i = 0; i < 4; i++)
+    {
+        if (LayerMask[i].z < 0.5) { continue; }
+
+        float2 Rnd;
+        if (bWorldAligned != 0)
+        {
+            Rnd = VoronoiRandom3D(WorldP, LayerVoronoi[i].x, LayerVoronoi[i].y);
+        }
+        else
+        {
+            // Направление слоя: свет, повёрнутый на угол слоя (до Voronoi-шума)
+            float2 LayerDir = normalize(Rotate2D(LightDir, LayerLines[i].y));
+            Rnd = VoronoiRandom(ScreenPos, LayerDir, LayerVoronoi[i].x, LayerVoronoi[i].y, LayerVoronoi[i].w);
+        }
+        float Noise = (Rnd.x - 0.5) * LayerVoronoi[i].z;
+
+        // Густота: случайно ±(Variation/2) в каждой ячейке; на экране — ещё и под разрешение
+        float Count = LayerLines[i].x * (bWorldAligned != 0 ? 1.0 : ResolutionScale) * (1.0 + (Rnd.y - 0.5) * LayerExtra[i].x);
+
+        // Маска чернил: плавная (видео) или ступенькой (как было в материале)
+        float Ink = InvLerpSat(LayerMask[i].x, LayerMask[i].y, Light);
+        if (bHardMask != 0) { Ink = floor(Ink); }
+        float LitMask = Ink * (LayerExtra[i].y > 0.5 ? AOFactor : 1.0);
+
+        // Толщина 1 = линия заполняет весь период = сплошное пятно с прозрачностью слоя
+        float Thick   = lerp(LayerLines[i].z + PaperThick, 1.0, Motion) * DistFade;
+        float Opacity = LayerMask[i].w * DistFade;
+
+        float Layer;
+        if (bWorldAligned != 0)
+        {
+            // 3 проекции: в каждой плоскости свой 2D-свет (проекция солнца на плоскость)
+            float LXY = HatchLine(WorldP.xy, SafeNormalize2D(SunN.xy), Count, LayerLines[i].y, Thick, LayerLines[i].w, Opacity, LitMask, Noise);
+            float LXZ = HatchLine(WorldP.xz, SafeNormalize2D(SunN.xz), Count, LayerLines[i].y, Thick, LayerLines[i].w, Opacity, LitMask, Noise);
+            float LYZ = HatchLine(WorldP.yz, SafeNormalize2D(SunN.yz), Count, LayerLines[i].y, Thick, LayerLines[i].w, Opacity, LitMask, Noise);
+            Layer = lerp(lerp(LXZ, LYZ, WeightX), LXY, WeightZ);
+        }
+        else
+        {
+            Layer = HatchLine(ScreenPos, LightDir, Count, LayerLines[i].y,
+                              Thick, LayerLines[i].w, Opacity, LitMask, Noise);
+        }
+
+        Hatch = max(Hatch, Layer);
+    }
+
+    // Total Black: темнее порога — сплошная заливка цветом штриха (как тушь в манге)
+    if (TotalBlack > 0)
+    {
+        float Black = 1.0 - smoothstep(TotalBlack - TotalBlackSoftness, TotalBlack, Light);
+        Hatch = max(Hatch, Black);
+    }
+
+    Hatch *= DistFade;
+
+    float3 LineColor = HatchColor * HatchBrightness * (bUseSceneColor != 0 ? SceneColor.rgb : float3(1, 1, 1));
+    float3 Color = lerp(SceneColor.rgb, LineColor, saturate(Hatch));
+
+    // Глубина теней (видео 11:42): теневая сторона по N·L, граница «шумит» бумагой.
+    // DistFade заодно отсекает небо (там нет нормалей).
+    float NdotL      = dot(WorldNormal, SunN);
+    float ShadowGrad = saturate(-(NdotL + (Paper - 0.5) * ShadowDepthPaperNoise));
+    Color *= 1.0 - pow(ShadowGrad, ShadowDepthPower) * ShadowDepthOpacity * DistFade;
+
+    // Бумага еле заметным фоном по всему экрану
+    if (bPaperEnabled != 0)
+    {
+        Color *= 1.0 + (Paper - 0.5) * PaperBackgroundOpacity;
+    }
+
+    OutColor = float4(Color, SceneColor.a);
+}

@@ -1,0 +1,9 @@
+{
+  "hlsl.virtualDirectoryMappings": {
+    "/Engine": "C:/Users/Stepan/Unreal/Editor/UE_5.7/Engine/Shaders",
+    "/StylizedPostFX": "C:/Users/Stepan/Unreal/Projects/TheGreengrocerHut/Plugins/StylizedPostFX/Shaders"
+  },
+  "hlsl.preprocessorDefinitions": {
+    "SM5_PROFILE": "1"
+  }
+}
