@@ -14,26 +14,70 @@ float DepthThresholdStart;
 float DepthThresholdEnd;
 float NormalThresholdStart;
 float NormalThresholdEnd;
+float ColorThresholdStart;
+float ColorThresholdEnd;
+uint  bUseNormal;
+uint  bUseDepth;
+uint  bUseColor;
+uint  ColorSource;        // 0 — BaseColor (цвет материала), 1 — картинка
+float DepthFarScale;      // во сколько раз пороги выше на OutlineMaxDist
+float NormalFarScale;
+float ColorFarScale;
+uint  bLogDistanceBlend;  // затухание по log2(дистанции)
 float OutlineMinDist;
 float OutlineMaxDist;
 float Intensity;
 uint  IgnoredStencil;
 uint  bSkipFoliage;
 
-float4 LaplacianNormalDepth(float2 UV, float2 Texel, float KernelSize)
+// Для краёв по цвету: исходная картинка (до cell shader / hatching), координаты Input
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D    SceneColorTexture;
+SamplerState SceneColorSampler;
+
+float2 ViewportUVToInputUV(float2 ViewportUV)
 {
+	return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+}
+
+// Цвет для краёв.
+// BaseColor: цвет материала без света — 0..1, тени и блики не мешают (как Diffuse Based Outlines).
+// Картинка: берём с pre-exposure (уже примерно в экспозиции кадра) и сжимаем HDR в [0..1).
+float3 ReadEdgeColor(float2 BufferUV, float2 InputUV)
+{
+	if (ColorSource == 0)
+	{
+		return ReadBaseColor(BufferUV);
+	}
+	float3 C = SceneColorTexture.SampleLevel(SceneColorSampler, InputUV, 0).rgb;
+	return C / (1.0 + C);
+}
+
+struct FLaplacian
+{
+	float3 Normal;
+	float  Depth;
+	float3 Color;
+	bool   bValid;
+};
+
+FLaplacian Laplacian(float2 ViewportUV, float2 Texel, float KernelSize)
+{
+	FLaplacian L = (FLaplacian)0;
+
 	float K = floor(KernelSize);
 	if (K < 2.0)
 	{
-		return 0;
+		return L;
 	}
+
+	float2 UV      = ViewportUVToBufferUV(ViewportUV);
+	float2 ColorUV = ViewportUVToInputUV(ViewportUV);
 
 	float Half   = floor(K * 0.5);
 	float HalfSq = K * K * 0.25;
-
-	float3 N = 0;
-	float  D = 0;
-	float  Count = 0;
+	float Count  = 0;
 
 	for (float y = -Half; y <= Half; y++)
 	{
@@ -47,28 +91,49 @@ float4 LaplacianNormalDepth(float2 UV, float2 Texel, float KernelSize)
 
 			Count++;
 			float2 SampleUV = UV + Texel * C;
-			N -= ReadWorldNormal(SampleUV);
-			D -= ReadSceneDepth(SampleUV);
+			if (bUseNormal != 0) L.Normal -= ReadWorldNormal(SampleUV);
+			if (bUseDepth  != 0) L.Depth  -= ReadSceneDepth(SampleUV);
+			if (bUseColor  != 0) L.Color  -= ReadEdgeColor(SampleUV, ColorUV + C * Input_ExtentInverse);
 		}
 	}
 
-	N += ReadWorldNormal(UV) * Count;
-	D += ReadSceneDepth(UV)  * Count;
+	if (bUseNormal != 0) L.Normal += ReadWorldNormal(UV) * Count;
+	if (bUseDepth  != 0) L.Depth  += ReadSceneDepth(UV)  * Count;
+	if (bUseColor  != 0) L.Color  += ReadEdgeColor(UV, ColorUV) * Count;
 
 	float Inv = 1.0 / (Count - 1.0);
-	return float4(N * Inv, D * Inv);
+	L.Normal *= Inv;
+	L.Depth  *= Inv;
+	L.Color  *= Inv;
+	L.bValid  = true;
+	return L;
 }
 
-float ComputeOutline(float2 UV)
+float ComputeOutline(float2 ViewportUV)
 {
+	float2 UV   = ViewportUVToBufferUV(ViewportUV);
 	float Depth = ReadSceneDepth(UV);
-	float Fade  = InvLerpSat(OutlineMaxDist, OutlineMinDist, Depth);
+	// 1 — вблизи (MinDist), 0 — вдали (MaxDist). Log-режим: каждое удвоение дистанции — равный шаг (для улицы).
+	float Fade = bLogDistanceBlend != 0
+		? InvLerpSat(log2(max(OutlineMaxDist, 1.0)), log2(max(OutlineMinDist, 1.0)), log2(max(Depth, 1.0)))
+		: InvLerpSat(OutlineMaxDist, OutlineMinDist, Depth);
 
-	float4 L = LaplacianNormalDepth(UV, View.ViewSizeAndInvSize.zw, lerp(KernelSizeMin, KernelSizeMax, Fade));
+	FLaplacian L = Laplacian(ViewportUV, View.ViewSizeAndInvSize.zw, lerp(KernelSizeMin, KernelSizeMax, Fade));
+	if (!L.bValid)
+	{
+		return 0.0;
+	}
 
-	float NormalFactor = InvLerpSat(NormalThresholdStart, NormalThresholdEnd, MaxComponent(L.rgb));
-	float DepthFactor  = InvLerpSat(DepthThresholdStart,  DepthThresholdEnd,  L.a);
-	float Outline      = 1.0 - saturate(NormalFactor * DepthFactor);
+	// Каждый фактор: 1 = «края нет», 0 = «край». Выключенный источник = 1 (не мешает остальным).
+	// Вдали пороги умножаются на FarScale: нужна большая разница, линий меньше, дальний план не в кашу.
+	float NScale = lerp(NormalFarScale, 1.0, Fade);
+	float DScale = lerp(DepthFarScale,  1.0, Fade);
+	float CScale = lerp(ColorFarScale,  1.0, Fade);
+
+	float NormalFactor = bUseNormal != 0 ? InvLerpSat(NormalThresholdStart * NScale, NormalThresholdEnd * NScale, MaxComponent(L.Normal)) : 1.0;
+	float DepthFactor  = bUseDepth  != 0 ? InvLerpSat(DepthThresholdStart  * DScale, DepthThresholdEnd  * DScale, L.Depth) : 1.0;
+	float ColorFactor  = bUseColor  != 0 ? InvLerpSat(ColorThresholdStart  * CScale, ColorThresholdEnd  * CScale, MaxComponent(abs(L.Color))) : 1.0;
+	float Outline      = 1.0 - saturate(NormalFactor * DepthFactor * ColorFactor);
 
 	bool bIgnoredObject = ReadStencil(UV) == IgnoredStencil && Depth >= ReadCustomDepth(UV);
 	bool bFoliage       = bSkipFoliage != 0 && ReadShadingModel(UV) == SHADINGMODELID_TWOSIDED_FOLIAGE;
@@ -82,14 +147,9 @@ void OutlineMaskPS(
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0)
 {
-	float2 BufferUV = ViewportUVToBufferUV(SvPositionToViewportUV(SvPosition.xy));
-	OutColor = float4(ComputeOutline(BufferUV) * Intensity, 0, 0, 1);
+	OutColor = float4(ComputeOutline(SvPositionToViewportUV(SvPosition.xy)) * Intensity, 0, 0, 1);
 }
 
-SCREEN_PASS_TEXTURE_VIEWPORT(Input)
-
-Texture2D    SceneColorTexture;
-SamplerState SceneColorSampler;
 Texture2D    OutlineMaskTexture;
 SamplerState OutlineMaskSampler;
 Texture2D    NoiseTexture;
@@ -105,11 +165,6 @@ float  NoiseTextureSize;
 float  NoiseStrength;
 float  NoiseMinDist;
 float  NoiseMaxDist;
-
-float2 ViewportUVToInputUV(float2 ViewportUV)
-{
-	return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
-}
 
 float WorldAlignedNoise(float3 WorldPos, float3 N)
 {
@@ -187,10 +242,12 @@ void OutlineCompositePS(
 		return;
 	}
 
+	// Как в материале: Outline_Color * (UseSceneColor ? цвет объекта : 1) * Brightness.
+	// Цвет объекта — это оттенок, а не замена: при чёрном OutlineColor линия чёрная.
 	float3 LineColor = OutlineColor;
 	if (bUseSceneColor != 0)
 	{
-		LineColor = FindLineOwnerColor(MaskViewportUV);
+		LineColor *= FindLineOwnerColor(MaskViewportUV);
 	}
 
 	OutColor = float4(lerp(SceneColor.rgb, LineColor * OutlineBrightness, Mask), SceneColor.a);

@@ -14,9 +14,25 @@ public:
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& View, FPostProcessingPassDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
 
 private:
-	FScreenPassTexture Outline_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs);
-	
-	FScreenPassTexture AddHatchingPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FStylizedPostFXBlendData& Data, FRDGTextureRef MotionMask);
+	// Вся цепочка: Cell Shader -> Kuwahara -> Painted Shadows -> Overlay -> Hatching -> Outline -> Fog Of War
+	FScreenPassTexture PostFX_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs);
+
+	FScreenPassTexture AddCellShaderPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FStylizedPostFXBlendData& Data);
+	FScreenPassTexture AddKuwaharaPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassTexture& SceneColor, const FStylizedPostFXBlendData& Data);
+
+	// LightSource — откуда брать свет (картинка после cell shader, до Kuwahara)
+	FScreenPassTexture AddPaintedShadowsPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FScreenPassTexture& LightSource, const FStylizedPostFXBlendData& Data);
+
+	// Контур: маска краёв (по Original — нетронутой картинке) + наложение
+	FScreenPassTexture AddOutlinePasses(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FScreenPassTexture& Original, const FStylizedPostFXBlendData& Data);
+
+	FScreenPassTexture AddFogOfWarPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FStylizedPostFXBlendData& Data);
+
+	// Все слои наложения по очереди (один проход на слой)
+	FScreenPassTexture AddOverlayPasses(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, FScreenPassTexture SceneColor, const FStylizedPostFXBlendData& Data, FRDGTextureRef MotionMask);
+
+	// LightSource — откуда штриховка берёт освещённость (картинка после cell shader)
+	FScreenPassTexture AddHatchingPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FScreenPassTexture& LightSource, const FStylizedPostFXBlendData& Data, FRDGTextureRef MotionMask);
 
 	// Общая маска движения кадра (RG: экран / объекты). nullptr, если Motion выключен.
 	FRDGTextureRef AddMotionMaskPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FScreenPassTexture& SceneColor, const FStylizedPostFXBlendData& Data);

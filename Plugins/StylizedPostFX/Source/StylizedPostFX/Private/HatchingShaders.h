@@ -19,6 +19,7 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LightSourceTexture)
 
 		SHADER_PARAMETER_TEXTURE(Texture2D, PaperTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, PaperSampler)

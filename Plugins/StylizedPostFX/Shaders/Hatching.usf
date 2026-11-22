@@ -7,6 +7,10 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 Texture2D SceneColorTexture;
 SamplerState SceneColorSampler;
 
+// Откуда брать освещённость: картинка сразу после cell shader (или исходная, если его нет).
+// Тогда границы слоёв штриховки совпадают с полосами cell shader.
+Texture2D LightSourceTexture;
+
 Texture2D PaperTexture;
 SamplerState PaperSampler;
 
@@ -141,8 +145,7 @@ float PaperRaw(float2 ScreenPos, float3 WorldPos, float3 N)
 float Lighting(float2 BufferUV, float3 SceneColor)
 {
     FGBufferData GB = GetGBufferData(BufferUV);
-    float3 L = SceneColor / max(GB.BaseColor, 0.01);
-    return MaxComponent(L);
+    return MaxComponent(PureLight(SceneColor, GB.BaseColor));
 }
 
 void HatchingPS(noperspective float4 UVAndScreenPos : TEXCOORD0,
@@ -166,7 +169,8 @@ void HatchingPS(noperspective float4 UVAndScreenPos : TEXCOORD0,
     float Depth = ReadSceneDepth(BufferUV);
     float DistFade = InvLerpSat(HatchMaxDist, HatchMinDist, Depth);
     
-    float Light = Lighting(BufferUV, SceneColor.rgb);
+    float3 LightSource = LightSourceTexture.SampleLevel(SceneColorSampler, ViewportUVToInputUV(ViewportUV), 0).rgb;
+    float Light = Lighting(BufferUV, LightSource);
     
     float AO = CalcSceneAO(BufferUV);
     float AOFactor = InvLerpSat(MinAO, MaxAO, AO);

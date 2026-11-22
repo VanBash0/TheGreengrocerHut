@@ -19,6 +19,12 @@ float3 ReadWorldNormal(float2 UV)
 	return normalize(DecodeNormal(Encoded));
 }
 
+// Цвет материала без освещения (GBufferC), 0..1
+float3 ReadBaseColor(float2 UV)
+{
+	return Texture2DSampleLevel(SceneTexturesStruct.GBufferCTexture, SceneTexturesStruct_GBufferCTextureSampler, UV, 0).rgb;
+}
+
 float ReadSceneDepth(float2 UV)
 {
 	return CalcSceneDepth(UV);
@@ -47,4 +53,54 @@ float3 ReadWorldPosition(float2 UV)
 	float2 Pixel   = UV * View.BufferSizeAndInvSize.xy;
 	float3 TranslatedWorld = SvPositionToTranslatedWorld(float4(Pixel, DeviceZ, 1));
 	return DFHackToFloat(DFFastSubtract(TranslatedWorld, PrimaryView.PreViewTranslation));
+}
+
+// Мипы считаем сами (SampleLevel): Sample после ранних return / в ветках даёт мусорные производные.
+
+// Мип для текстуры на экране: TilesPerHeight тайлов на высоту экрана
+float ScreenTextureLod(Texture2D Tex, float TilesPerHeight)
+{
+	float W, H;
+	Tex.GetDimensions(W, H);
+	return log2(max(H * TilesPerHeight * View.ViewSizeAndInvSize.w, 1e-4));
+}
+
+// Мип для текстуры на мире: Size см на тайл, Depth — дистанция пикселя
+float WorldTextureLod(Texture2D Tex, float Depth, float Size)
+{
+	float W, H;
+	Tex.GetDimensions(W, H);
+	float CmPerPixel = Depth * 2.0 / (View.ViewToClip[1][1] * View.ViewSizeAndInvSize.y);
+	return log2(max(CmPerPixel * W / Size, 1e-4));
+}
+
+// Текстура, «натянутая» на мир с трёх сторон (triplanar). Size — размер одного тайла в см.
+// Contrast — насколько резко переключаются проекции на углах (1 — плавно, 8 — почти без смешивания).
+float4 SampleWorldAligned(Texture2D Tex, SamplerState Samp, float3 WorldPos, float3 N, float Size, float Contrast, float Depth)
+{
+	float3 P   = WorldPos / Size;
+	float3 W   = pow(abs(N), Contrast);
+	W /= max(W.x + W.y + W.z, 1e-4);
+	float  Lod = WorldTextureLod(Tex, Depth, Size);
+
+	return Tex.SampleLevel(Samp, P.yz * float2(1, -1), Lod) * W.x
+	     + Tex.SampleLevel(Samp, P.xz * float2(1, -1), Lod) * W.y
+	     + Tex.SampleLevel(Samp, P.xy,                 Lod) * W.z;
+}
+
+// «Чистый свет»: цвет сцены без альбедо. Общая основа для cell shader и hatching.
+float3 PureLight(float3 SceneColor, float3 BaseColor)
+{
+	return SceneColor / max(BaseColor, 0.01);
+}
+
+// Бывший MF_SmoothRound: сглаженная ступенька внутри [0..1] (Gradient = frac).
+// Constant — насколько резкий переход (0 — линейно, 0.99 — почти ступенька), StepCount — масштаб результата.
+float SmoothRound(float Gradient, float Constant, float StepCount)
+{
+	float E = 1.0 / (1.0 - clamp(Constant, 0.0, 0.99));
+	float A = pow(max(Gradient * 2.0, 0.0), E);
+	float B = 2.0 - pow(max(2.0 - Gradient * 2.0, 0.0), E);
+	float C = sign(Gradient - 0.5) + 1.0;
+	return (A * (2.0 - C) + B * C) * StepCount;
 }

@@ -1,0 +1,127 @@
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/StylizedPostFX/StylizedCommon.ush"
+
+// Нарисованные тени (по мотивам Custom Shadows из Blacksad):
+//   маска света L -> три зоны: тень / полутень / свет
+//   тень и полутень умножаются на свои текстуры (гранж), свет остаётся чистым
+//   Result = Scene * lerp(Shadow, lerp(Mid, 1, LightMask), ShadowMask)
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D    SceneColorTexture;
+Texture2D    LightSourceTexture;   // картинка после cell shader (до Kuwahara) — отсюда берём свет
+SamplerState SceneColorSampler;
+
+Texture2D    ShadowTexture;
+Texture2D    MidTexture;
+SamplerState ZoneSampler;
+uint         bHasShadowTexture;
+uint         bHasMidTexture;
+
+float  LightScale;
+float  LightContrast;
+float  AOStrength;
+float  AOContrast;
+float  ShadowThreshold;
+float  ShadowSoftness;
+float  LightThreshold;
+float  LightSoftness;
+float  EdgeBreakup;
+float3 ShadowColor;
+float3 MidColor;
+float  ShadowTextureStrength;
+float  MidTextureStrength;
+uint   bOverlayTextures;   // 1 — серое 0.5 = без изменений (пятна темнят и светлят), 0 — умножение (белое = без изменений)
+uint   bWorldSpace;
+float  ScreenScale;
+float  WorldSize;
+float  Intensity;
+uint   bDebugZones;
+
+float2 SvPositionToViewportUV(float2 SvPos)
+{
+	return (SvPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+}
+
+float2 ViewportUVToInputUV(float2 ViewportUV)
+{
+	return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+}
+
+float3 SampleZone(Texture2D Tex, float2 ViewportUV, float3 WorldPos, float3 N, float Depth)
+{
+	if (bWorldSpace != 0)
+	{
+		return SampleWorldAligned(Tex, ZoneSampler, WorldPos, N, WorldSize, 4.0, Depth).rgb;
+	}
+	float Aspect = View.ViewSizeAndInvSize.x * View.ViewSizeAndInvSize.w;
+	return Tex.SampleLevel(ZoneSampler, ViewportUV * float2(Aspect, 1) * ScreenScale, ScreenTextureLod(Tex, ScreenScale)).rgb;
+}
+
+// Плавная ступенька: 0 ниже порога, 1 выше, переход шириной Softness
+float Zone(float L, float Threshold, float Softness)
+{
+	return saturate((L - Threshold) / Softness + 0.5);
+}
+
+void PaintedShadowsPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ViewportUV = SvPositionToViewportUV(SvPosition.xy);
+	float2 BufferUV   = ViewportUVToBufferUV(ViewportUV);
+	float2 InputUV    = ViewportUVToInputUV(ViewportUV);
+	float4 Scene      = SceneColorTexture.SampleLevel(SceneColorSampler, InputUV, 0);
+
+	FGBufferData GB = GetGBufferData(BufferUV);
+
+	// Небо и unlit: альбедо нет — не трогаем
+	if (GB.ShadingModelID == SHADINGMODELID_UNLIT || Intensity <= 0.0)
+	{
+		OutColor = Scene;
+		return;
+	}
+
+	// Маска света: свет без альбедо (Scene / BaseColor, а не Scene − BaseColor как в оригинале —
+	// так тёмные по цвету предметы не уходят в «тень» целиком). С pre-exposure: освещённое ≈ 1.
+	float3 LightSource = LightSourceTexture.SampleLevel(SceneColorSampler, InputUV, 0).rgb;
+	float  Light = Luminance(PureLight(LightSource, GB.BaseColor));
+
+	if (AOStrength > 0.0)
+	{
+		float AO = pow(saturate(CalcSceneAO(BufferUV)), AOContrast);
+		Light *= lerp(1.0, AO, AOStrength);
+	}
+
+	float L = saturate(pow(max(Light * LightScale, 0.0), LightContrast));
+
+	float3 WorldPos = bWorldSpace != 0 ? ReadWorldPosition(BufferUV) : float3(0, 0, 0);
+	float3 ShadowTex = bHasShadowTexture != 0 ? SampleZone(ShadowTexture, ViewportUV, WorldPos, GB.WorldNormal, GB.Depth) : float3(0.5, 0.5, 0.5);
+	float3 MidTex    = bHasMidTexture    != 0 ? SampleZone(MidTexture,    ViewportUV, WorldPos, GB.WorldNormal, GB.Depth) : float3(1, 1, 1);
+
+	// Рваный край: пятна текстуры тени сдвигают пороги
+	L += (Luminance(ShadowTex) - 0.5) * EdgeBreakup;
+
+	float ShadowMask = Zone(L, ShadowThreshold, ShadowSoftness);   // 0 — тень
+	float LightMask  = Zone(L, LightThreshold,  LightSoftness);    // 1 — свет
+
+	if (bDebugZones != 0)
+	{
+		float3 Debug = lerp(float3(0, 0, 1), lerp(float3(0, 1, 0), float3(1, 0, 0), LightMask), ShadowMask);
+		OutColor = float4(Debug * View.PreExposure, Scene.a);
+		return;
+	}
+
+	float  TexScale     = bOverlayTextures != 0 ? 2.0 : 1.0;
+	float3 ShadowFactor = ShadowColor * (bHasShadowTexture != 0 ? lerp(1.0, ShadowTex * TexScale, ShadowTextureStrength) : 1.0);
+	float3 MidFactor    = MidColor    * (bHasMidTexture    != 0 ? lerp(1.0, MidTex    * TexScale, MidTextureStrength)    : 1.0);
+
+	float3 Factor = lerp(ShadowFactor, lerp(MidFactor, 1.0, LightMask), ShadowMask);
+	Factor = lerp(1.0, Factor, Intensity);
+
+	OutColor = float4(Scene.rgb * Factor, Scene.a);
+}
