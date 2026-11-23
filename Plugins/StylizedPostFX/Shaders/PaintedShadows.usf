@@ -17,7 +17,7 @@ SamplerState SceneColorSampler;
 Texture2D    ShadowTexture;
 Texture2D    MidTexture;
 SamplerState ZoneSampler;
-uint         bHasShadowTexture;
+uint         bHasShadowTexture;   // 0 — нет, 1 — цветная, 2 — одноканальная (значение только в R)
 uint         bHasMidTexture;
 
 float  LightScale;
@@ -102,6 +102,9 @@ void PaintedShadowsPS(
 	float3 WorldPos = bWorldSpace != 0 ? ReadWorldPosition(BufferUV) : float3(0, 0, 0);
 	float3 ShadowTex = bHasShadowTexture != 0 ? SampleZone(ShadowTexture, ViewportUV, WorldPos, GB.WorldNormal, GB.Depth) : float3(0.5, 0.5, 0.5);
 	float3 MidTex    = bHasMidTexture    != 0 ? SampleZone(MidTexture,    ViewportUV, WorldPos, GB.WorldNormal, GB.Depth) : float3(1, 1, 1);
+	// Grayscale/Masks-текстуры хранят значение только в R (G и B = 0) — размножаем, иначе всё краснеет
+	if (bHasShadowTexture == 2) ShadowTex = ShadowTex.rrr;
+	if (bHasMidTexture    == 2) MidTex    = MidTex.rrr;
 
 	// Рваный край: пятна текстуры тени сдвигают пороги
 	L += (Luminance(ShadowTex) - 0.5) * EdgeBreakup;

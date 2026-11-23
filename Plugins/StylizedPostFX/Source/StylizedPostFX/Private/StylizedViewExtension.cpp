@@ -13,6 +13,12 @@
 #include "GlobalRenderResources.h"
 #include "TextureResource.h"
 
+// Одноканальная текстура (Grayscale, Alpha/BC4, G8...): в шейдере значение только в R, G и B = 0
+static bool IsSingleChannel(FRHITexture* Texture)
+{
+	return Texture && GPixelFormats[Texture->GetFormat()].NumComponents == 1;
+}
+
 FStylizedViewExtension::FStylizedViewExtension(const FAutoRegister& AutoRegister)
 	: FSceneViewExtensionBase(AutoRegister) {}
 
@@ -191,8 +197,8 @@ FScreenPassTexture FStylizedViewExtension::AddPaintedShadowsPass(FRDGBuilder& Gr
 	P->ShadowTexture     = ShadowRHI ? ShadowRHI : GWhiteTexture->TextureRHI.GetReference();
 	P->MidTexture        = MidRHI    ? MidRHI    : GWhiteTexture->TextureRHI.GetReference();
 	P->ZoneSampler       = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
-	P->bHasShadowTexture = ShadowRHI ? 1u : 0u;
-	P->bHasMidTexture    = MidRHI    ? 1u : 0u;
+	P->bHasShadowTexture = ShadowRHI ? (IsSingleChannel(ShadowRHI) ? 2u : 1u) : 0u;
+	P->bHasMidTexture    = MidRHI    ? (IsSingleChannel(MidRHI)    ? 2u : 1u) : 0u;
 
 	P->LightScale            = FMath::Max(S.LightScale, 0.f);
 	P->LightContrast         = FMath::Max(S.LightContrast, 0.1f);
@@ -249,7 +255,7 @@ FScreenPassTexture FStylizedViewExtension::AddOverlayPasses(FRDGBuilder& GraphBu
 		P->MotionMaskSampler   = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 		P->bMotionEnabled      = MotionMask ? 1u : 0u;
 
-		P->Channel       = L.Channel;
+		P->Channel       = IsSingleChannel(LayerRHI) ? 1u : L.Channel;   // одноканальная — всегда R
 		P->bWorldSpace   = L.bWorldSpace ? 1u : 0u;
 		P->ScreenScale   = FMath::Max(L.ScreenScale, 0.01f);
 		P->WorldSize     = FMath::Max(L.WorldSize, 1.f);
@@ -444,11 +450,11 @@ FScreenPassTexture FStylizedViewExtension::AddFogOfWarPass(FRDGBuilder& GraphBui
 
 	P->RevealTexture   = RevealRHI;
 	P->RevealSampler   = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
-	P->RevealChannel   = F.RevealChannel;
+	P->RevealChannel   = IsSingleChannel(RevealRHI) ? 0u : F.RevealChannel;
 	P->EdgeTexture     = EdgeRHI ? EdgeRHI : GWhiteTexture->TextureRHI.GetReference();
 	P->EdgeSampler     = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 	P->bHasEdgeTexture = EdgeRHI ? 1u : 0u;
-	P->EdgeChannel     = F.EdgeChannel;
+	P->EdgeChannel     = IsSingleChannel(EdgeRHI) ? 0u : F.EdgeChannel;
 	P->EdgeTextureSize = FMath::Max(F.EdgeTextureSize, 1.f);
 
 	P->WorldCenter        = F.WorldCenter;
