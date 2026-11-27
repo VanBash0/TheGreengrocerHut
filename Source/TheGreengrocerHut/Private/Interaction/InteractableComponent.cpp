@@ -1,5 +1,6 @@
 #include "Interaction/InteractableComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/WidgetComponent.h"
 
 UInteractableComponent::UInteractableComponent()
 {
@@ -10,13 +11,31 @@ void UInteractableComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	
+	AActor* owner = GetOwner();
+		
+	if (!owner) { return; }
+	
 	if (ComponentsToHighlight.IsEmpty())
 	{
-		AActor* owner = GetOwner();
+		TArray<UPrimitiveComponent*> Result;
+		owner->GetComponents(Result);
 		
-		if (!owner) { return; }
-		
-		owner->GetComponents(ComponentsToHighlight);
+		for (const auto& Comp : Result)
+		{
+			if (Comp->IsA<UWidgetComponent>()) { continue; }
+			
+			HighlightArray.Add(Comp);
+		}
+	}
+	else
+	{
+		for (const auto& Comp : ComponentsToHighlight)
+		{
+			if (UPrimitiveComponent* Primite = Cast<UPrimitiveComponent>(Comp.GetComponent(owner)))
+			{
+				HighlightArray.Add(Primite);
+			}
+		}	
 	}
 }
 
@@ -56,7 +75,7 @@ bool UInteractableComponent::SetHighlighted(bool bOn)
 void UInteractableComponent::UpdateStencilValue() const
 {
 	int32 value = bHighlighted ? HighlightedDepthStencilValue : 0;
-	for (const auto& c : ComponentsToHighlight)
+	for (const auto& c : HighlightArray)
 	{
 		if (!IsValid(c)) { continue; }
 		

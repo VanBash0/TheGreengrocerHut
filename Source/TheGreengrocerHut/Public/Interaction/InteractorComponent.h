@@ -10,6 +10,7 @@ class UInteractableComponent;
 class UGrabbableComponent;
 class UPhysicsHandleComponent;
 class UCameraComponent;
+class UPrimitiveComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFocusChangedInteractorSignature, UInteractableComponent*, NewFocus);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPromptChangedInteractorSignature, FText, Prompt);
@@ -47,6 +48,8 @@ public:
 private:
 	void UpdateHeldActor();
 	
+	bool SweepHeldShape(UPrimitiveComponent* HeldComp, const FVector& Start, const FVector& End, const FQuat& Rot, FVector& OutLocation) const;
+
 	UInteractableComponent* DoTrace();
 	void SetFocus(UInteractableComponent* NewFocus);
 	bool CanFocused(UInteractableComponent* NewFocus);
@@ -84,11 +87,8 @@ public:
 	float MinDownAngle = -75.0f;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hold")
-	float SweepRadius = 10.0f;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hold")
-	TEnumAsByte<ECollisionChannel> CheckCollisionChannel = ECollisionChannel::ECC_Visibility;
-	
+	float HeldSurfaceGap = 2.0f;
+
 private:
 	UPROPERTY()
 	TWeakObjectPtr<UCameraComponent> OwnerCamera = nullptr;
@@ -101,4 +101,6 @@ private:
 	
 private:
 	FText LastPrompt = FText::GetEmpty();
+	
+	float HeldYawOffset = 0.0f;
 };

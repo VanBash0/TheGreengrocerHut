@@ -58,16 +58,29 @@ void UInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 
 void UInteractorComponent::HandleAction(EInteractAction Action)
 {
+	if (HeldActorComponent.IsValid())
+	{
+		Drop();
+		return;
+	}
 	
+	if (!FocusedActorComponent.IsValid()) { return; }
+
+	if (UGrabbableComponent* Grabbable = Cast<UGrabbableComponent>(FocusedActorComponent.Get()))
+	{
+		Grab(Grabbable);
+	}
 }
 
 bool UInteractorComponent::Grab(UGrabbableComponent* Grabbable)
 {
-	if (!IsValid(PhysicsHandleComponent) || HeldActorComponent.IsValid()) { return false; }
+	if (!IsValid(PhysicsHandleComponent) || !OwnerCamera.IsValid() || HeldActorComponent.IsValid()) { return false; }
 	if (!Grabbable || !Grabbable->PrepareForGrab()) { return false; }
 	
 	UPrimitiveComponent* CompToGrab = Grabbable->GetGrabPrimitive();
 	PhysicsHandleComponent->GrabComponentAtLocationWithRotation(CompToGrab, NAME_None, Grabbable->GetGrabWorldLocation(), CompToGrab->GetComponentRotation());
+	
+	HeldYawOffset = CompToGrab->GetComponentRotation().Yaw - OwnerCamera->GetComponentRotation().Yaw;
 	
 	HeldActorComponent = Grabbable;
 	
@@ -79,23 +92,20 @@ bool UInteractorComponent::Grab(UGrabbableComponent* Grabbable)
 void UInteractorComponent::Drop()
 {
 	if (!HeldActorComponent.IsValid()) { return; }
-	if (!OwnerCamera.IsValid()) { return; }
 	
 	UPrimitiveComponent* HeldComp = HeldActorComponent->GetGrabPrimitive();
 	
-	FVector StartPos = OwnerCamera->GetComponentLocation();
-	FVector EndPos = HeldComp->GetComponentLocation();
-	
-	FCollisionQueryParams Params = {};
-	Params.AddIgnoredActors(TArray<AActor*>{ GetOwner(), HeldActorComponent->GetOwner() });
-	
-	FHitResult HitResult;
-	if (GetWorld()->SweepSingleByChannel(HitResult, StartPos, EndPos, FQuat::Identity, CheckCollisionChannel, FCollisionShape::MakeSphere(SweepRadius), Params))
+	if (OwnerCamera.IsValid() && HeldComp)
 	{
-		HeldComp->SetWorldLocation(HitResult.Location, false, nullptr, ETeleportType::TeleportPhysics);
+		FVector SafeLocation;
+		if (SweepHeldShape(HeldComp, OwnerCamera->GetComponentLocation(), HeldComp->GetComponentLocation(), HeldComp->GetComponentQuat(), SafeLocation))
+		{
+			HeldComp->SetWorldLocation(SafeLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
 	}
 	
-	PhysicsHandleComponent->ReleaseComponent();
+	if (IsValid(PhysicsHandleComponent)) { PhysicsHandleComponent->ReleaseComponent(); }
+	
 	HeldActorComponent->RestoreAfterDrop();
 	HeldActorComponent.Reset();
 	
@@ -104,6 +114,8 @@ void UInteractorComponent::Drop()
 
 void UInteractorComponent::UpdateHeldActor()
 {
+	if (!IsValid(PhysicsHandleComponent)) { return; }
+	
 	if (!HeldActorComponent.IsValid())
 	{
 		if (PhysicsHandleComponent->GetGrabbedComponent())
@@ -115,27 +127,49 @@ void UInteractorComponent::UpdateHeldActor()
 		return;
 	}
 	
-	FVector TargetPos = GetComponentLocation();
-	FRotator TargetRot = FRotator::ZeroRotator;
+	if (!OwnerCamera.IsValid()) { return; }
 	
-	if (OwnerCamera->GetComponentRotation().Pitch < MinDownAngle)
+	const FVector CameraPos = OwnerCamera->GetComponentLocation();
+	const FRotator CameraRot = OwnerCamera->GetComponentRotation();
+	
+	FRotator ClampedRot = CameraRot;
+	ClampedRot.Pitch = FMath::Max(ClampedRot.Pitch, MinDownAngle);
+	
+	FVector TargetPos = CameraPos + ClampedRot.RotateVector(GetRelativeLocation());
+	const FRotator TargetRot(0.0f, CameraRot.Yaw + HeldYawOffset, 0.0f);
+	
+	if (UPrimitiveComponent* HeldComp = HeldActorComponent->GetGrabPrimitive())
 	{
-		
+		FVector FreeLocation;
+		if (SweepHeldShape(HeldComp, CameraPos, TargetPos, TargetRot.Quaternion(), FreeLocation))
+		{
+			TargetPos = FreeLocation;
+		}
 	}
-	
-	FVector StartPos = OwnerCamera->GetComponentLocation();
-	FVector EndPos = TargetPos;
-	
-	FCollisionQueryParams Params = {};
-	Params.AddIgnoredActors(TArray<AActor*>{ GetOwner(), HeldActorComponent->GetOwner() });
-	
-	FHitResult HitResult;
-	if (GetWorld()->SweepSingleByChannel(HitResult, StartPos, EndPos, FQuat::Identity, CheckCollisionChannel, FCollisionShape::MakeSphere(SweepRadius), Params))
-	{
-		TargetPos = HitResult.Location;
-	}
-	
+
 	PhysicsHandleComponent->SetTargetLocationAndRotation(TargetPos, TargetRot);
+}
+
+bool UInteractorComponent::SweepHeldShape(UPrimitiveComponent* HeldComp, const FVector& Start, const FVector& End, const FQuat& Rot, FVector& OutLocation) const
+{
+	if (!HeldComp) { return false; }
+
+	FComponentQueryParams Params(SCENE_QUERY_STAT(InteractorHeldSweep), GetOwner());
+	Params.AddIgnoredActor(HeldComp->GetOwner());
+	
+	TArray<FHitResult> Hits;
+	GetWorld()->ComponentSweepMulti(Hits, HeldComp, Start, End, Rot, Params);
+
+	for (const FHitResult& Hit : Hits)
+	{
+		if (!Hit.bBlockingHit || Hit.bStartPenetrating) { continue; }
+
+		const FVector Dir = (End - Start).GetSafeNormal();
+		OutLocation = Hit.Location - Dir * HeldSurfaceGap;
+		return true;
+	}
+
+	return false;
 }
 
 UInteractableComponent* UInteractorComponent::DoTrace()
@@ -203,9 +237,10 @@ bool UInteractorComponent::CanFocused(UInteractableComponent* NewFocus)
 	AActor* Owner = NewFocus->GetOwner();
 	if (Owner->Implements<UInteractable>())
 	{
-		FInteractContext Context = {};
+		FInteractContext Context;
 		Context.Interactor = this;
 		Context.Action = EInteractAction::Primary;
+		Context.HeldItem = HeldActorComponent.IsValid() ? HeldActorComponent->GetOwner() : nullptr;
 		
 		bool bPrimary = IInteractable::Execute_CanInteract(Owner, Context);
 		

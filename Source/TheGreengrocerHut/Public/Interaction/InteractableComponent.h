@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Interaction/InteractionTypes.h"
+#include "Engine/EngineTypes.h"
 #include "InteractableComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFocusInteractionSignature, bool, bFocused);
@@ -43,16 +44,19 @@ public:
 public:	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	bool bEnabled = true;
-
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
-	FText DefaultPrompt;
+	FText DefaultPrompt = NSLOCTEXT("Interaction", "DefaultPrompt", "No prompt");
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
-	TArray<TObjectPtr<UPrimitiveComponent>> ComponentsToHighlight;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction", meta = (UseComponentPicker, AllowedClasses = "/Script/Engine.PrimitiveComponent"))
+	TArray<FComponentReference> ComponentsToHighlight;
 
 private:
 	bool SetHighlighted(bool bOn);
 	void UpdateStencilValue() const;
 
+	UPROPERTY()
+	TArray<TObjectPtr<UPrimitiveComponent>> HighlightArray; 
+	
 	bool bHighlighted = false;
 };
