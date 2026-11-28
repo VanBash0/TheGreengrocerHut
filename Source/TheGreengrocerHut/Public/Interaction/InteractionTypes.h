@@ -9,6 +9,7 @@ class UInteractorComponent;
 UENUM(BlueprintType)
 enum class EInteractAction : uint8
 { 
+	None,
 	Primary, 
 	Secondary
 };

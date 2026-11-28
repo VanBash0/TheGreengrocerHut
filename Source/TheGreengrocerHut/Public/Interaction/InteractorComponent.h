@@ -12,8 +12,28 @@ class UPhysicsHandleComponent;
 class UCameraComponent;
 class UPrimitiveComponent;
 
+USTRUCT(BlueprintType)
+struct FInteractionInfo
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FText Prompt = FText::GetEmpty();
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bPrimaryInteraction = false;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bSecondaryInteraction = false;
+	
+	bool operator==(const FInteractionInfo& Other) const
+	{
+		return Prompt.EqualTo(Other.Prompt) && bPrimaryInteraction == Other.bPrimaryInteraction && bSecondaryInteraction == Other.bSecondaryInteraction;
+	}
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFocusChangedInteractorSignature, UInteractableComponent*, NewFocus);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPromptChangedInteractorSignature, FText, Prompt);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInteractableInfoChangedInteractorSignature, FInteractionInfo, Info);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHeldChangedInteractorSignature, UGrabbableComponent*, Item);
 
 UCLASS(ClassGroup = (Interaction), meta = (BlueprintSpawnableComponent))
@@ -36,7 +56,7 @@ public:
 	bool Grab(UGrabbableComponent* Grabbable);
 	
 	UFUNCTION(BlueprintCallable, Category = "Hold")
-	void Drop();
+	UGrabbableComponent* Drop();
 	
 public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -53,7 +73,9 @@ private:
 	UInteractableComponent* DoTrace();
 	void SetFocus(UInteractableComponent* NewFocus);
 	bool CanFocused(UInteractableComponent* NewFocus);
-	FText ExtractPrompt(UInteractableComponent* NewFocus);
+	FInteractionInfo ExtractInfo(UInteractableComponent* NewFocus);
+	
+	FInteractContext MakeContext(EInteractAction Action);
 	
 private:
 	UPROPERTY()
@@ -64,7 +86,7 @@ public:
 	FOnFocusChangedInteractorSignature OnFocusChanged;
 	
 	UPROPERTY(BlueprintAssignable, Category = "Interaction")
-	FOnPromptChangedInteractorSignature OnPromptChanged;
+	FOnInteractableInfoChangedInteractorSignature OnInfoChanged;
 	
 	UPROPERTY(BlueprintAssignable, Category = "Interaction")
 	FOnHeldChangedInteractorSignature OnHeldChanged;
@@ -100,7 +122,7 @@ private:
 	TWeakObjectPtr<UGrabbableComponent> HeldActorComponent = nullptr;
 	
 private:
-	FText LastPrompt = FText::GetEmpty();
+	FInteractionInfo LastInfo;
 	
 	float HeldYawOffset = 0.0f;
 };

@@ -48,27 +48,44 @@ void UInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	UInteractableComponent* Result = DoTrace();
 	SetFocus(Result);
 	
-	FText NewPrompt = ExtractPrompt(FocusedActorComponent.Get());
-	if (!LastPrompt.EqualTo(NewPrompt))
+	FInteractionInfo NewInfo = ExtractInfo(FocusedActorComponent.Get());
+	if (LastInfo != NewInfo)
 	{
-		LastPrompt = NewPrompt;
-		OnPromptChanged.Broadcast(LastPrompt);
+		LastInfo = NewInfo;
+		OnInfoChanged.Broadcast(LastInfo);
 	}
 }
 
 void UInteractorComponent::HandleAction(EInteractAction Action)
 {
-	if (HeldActorComponent.IsValid())
+	if (FocusedActorComponent.IsValid())
 	{
-		Drop();
-		return;
+		AActor* Owner = FocusedActorComponent->GetOwner();
+		if (Owner->Implements<UInteractable>())
+		{
+			FInteractContext Context = MakeContext(Action);			
+			if (IInteractable::Execute_CanInteract(Owner, Context))
+			{
+				IInteractable::Execute_Interact(Owner, Context);
+				FocusedActorComponent->NotifyInteracted(Action);
+				return;
+			}
+			
+			if (Action == EInteractAction::Primary) { return; }
+		}
+		else if (Action == EInteractAction::Primary)
+		{
+			if (UGrabbableComponent* Grabbable = Cast<UGrabbableComponent>(FocusedActorComponent.Get()))
+			{
+				Grab(Grabbable);
+				return;
+			}
+		}
 	}
 	
-	if (!FocusedActorComponent.IsValid()) { return; }
-
-	if (UGrabbableComponent* Grabbable = Cast<UGrabbableComponent>(FocusedActorComponent.Get()))
+	if (Action == EInteractAction::Secondary && HeldActorComponent.IsValid())
 	{
-		Grab(Grabbable);
+		Drop();
 	}
 }
 
@@ -89,9 +106,9 @@ bool UInteractorComponent::Grab(UGrabbableComponent* Grabbable)
 	return true;
 }
 
-void UInteractorComponent::Drop()
+UGrabbableComponent* UInteractorComponent::Drop()
 {
-	if (!HeldActorComponent.IsValid()) { return; }
+	if (!HeldActorComponent.IsValid()) { return nullptr; }
 	
 	UPrimitiveComponent* HeldComp = HeldActorComponent->GetGrabPrimitive();
 	
@@ -106,10 +123,14 @@ void UInteractorComponent::Drop()
 	
 	if (IsValid(PhysicsHandleComponent)) { PhysicsHandleComponent->ReleaseComponent(); }
 	
+	UGrabbableComponent* ToReturn = HeldActorComponent.Get();
+	
 	HeldActorComponent->RestoreAfterDrop();
 	HeldActorComponent.Reset();
 	
 	OnHeldChanged.Broadcast(nullptr);
+	
+	return ToReturn;
 }
 
 void UInteractorComponent::UpdateHeldActor()
@@ -237,39 +258,57 @@ bool UInteractorComponent::CanFocused(UInteractableComponent* NewFocus)
 	AActor* Owner = NewFocus->GetOwner();
 	if (Owner->Implements<UInteractable>())
 	{
-		FInteractContext Context;
-		Context.Interactor = this;
-		Context.Action = EInteractAction::Primary;
-		Context.HeldItem = HeldActorComponent.IsValid() ? HeldActorComponent->GetOwner() : nullptr;
-		
-		bool bPrimary = IInteractable::Execute_CanInteract(Owner, Context);
-		
-		Context.Action = EInteractAction::Secondary;
-		
-		bool bSecondary = IInteractable::Execute_CanInteract(Owner, Context);
+		bool bPrimary = IInteractable::Execute_CanInteract(Owner, MakeContext(EInteractAction::Primary));
+		bool bSecondary = IInteractable::Execute_CanInteract(Owner, MakeContext(EInteractAction::Secondary));
 	
 		return bPrimary || bSecondary;
+	}
+	else if (UGrabbableComponent* Grabbable = Cast<UGrabbableComponent>(NewFocus))
+	{
+		return Grabbable->bCanGrab;
 	}
 	
 	return true;
 }
 
-FText UInteractorComponent::ExtractPrompt(UInteractableComponent* NewFocus)
+FInteractionInfo UInteractorComponent::ExtractInfo(UInteractableComponent* NewFocus)
 {
-	FText Prompt = FText::GetEmpty();
+	FInteractionInfo Result;
 	
-	if (!IsValid(NewFocus)) { return Prompt; }
+	const bool bHolding = HeldActorComponent.IsValid();
+	Result.bSecondaryInteraction = bHolding;
+
+	if (!IsValid(NewFocus)) { return Result; }
 	
 	AActor* Owner = NewFocus->GetOwner();
+	
 	if (Owner->Implements<UInteractable>())
 	{
-		Prompt = IInteractable::Execute_GetPrompt(Owner);	
+		Result.Prompt = IInteractable::Execute_GetPrompt(Owner, MakeContext(EInteractAction::None));
+
+		Result.bPrimaryInteraction = IInteractable::Execute_CanInteract(Owner, MakeContext(EInteractAction::Primary));
+		Result.bSecondaryInteraction |= IInteractable::Execute_CanInteract(Owner, MakeContext(EInteractAction::Secondary));
 	}
-		
-	if (Prompt.IsEmpty())
+	else if (const UGrabbableComponent* Grabbable = Cast<UGrabbableComponent>(NewFocus))
 	{
-		Prompt = NewFocus->DefaultPrompt;
+		Result.bPrimaryInteraction = Grabbable->bCanGrab && !bHolding;
 	}
+
+	if (Result.Prompt.IsEmpty())
+	{
+		Result.Prompt = NewFocus->DefaultPrompt;
+	}
+
+	return Result;
+}
+
+FInteractContext UInteractorComponent::MakeContext(EInteractAction Action)
+{
+	FInteractContext Out;
 	
-	return Prompt;
+	Out.Action = Action;
+	Out.HeldItem = HeldActorComponent.IsValid() ? HeldActorComponent->GetOwner() : nullptr;
+	Out.Interactor = this;
+	
+	return Out;
 }

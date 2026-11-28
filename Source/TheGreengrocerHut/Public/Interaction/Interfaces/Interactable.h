@@ -23,5 +23,5 @@ public:
 	void Interact(const FInteractContext& Context);
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interaction")
-	FText GetPrompt() const;
+	FText GetPrompt(const FInteractContext& Context) const;
 };
