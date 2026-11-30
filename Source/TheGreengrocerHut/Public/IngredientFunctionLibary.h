@@ -171,12 +171,20 @@ public:
     static void CalculateClientResult(const UObject* WorldContextObject, const TArray<FIngredient>& Ingredients, const UGameLoop* GameLoop, FClientResult& OutResult);
 
     // ============================================================
+    // СЕМЕНА ИНГРЕДИЕНТОВ — с хэшем
+    // ============================================================
+public:
+    UFUNCTION(BlueprintCallable, Category = "Cache|IngredientsSeed", meta = (WorldContext = "WorldContextObject"))
+    static const FIngredientSeed& GetIngredientSeedByRowName(const UObject* WorldContextObject, FName RowName, bool& bFound);
+    
+    // ============================================================
     // СЕМЕНА ИНГРЕДИЕНТОВ — без хэша
     // ============================================================
 public:
     UFUNCTION(BlueprintCallable, Category = "Cache|IngredientsSeed", meta = (WorldContext = "WorldContextObject"))
     static void GetIngredientSeedByIngredient(const UObject* WorldContextObject, const TArray<FName>& IngredientRowNames, TArray<FName>& OutSeedIngredientRowNames);
-
+    
+public:
     // ============================================================
     // СИМПТОМЫ — без хэша
     // ============================================================

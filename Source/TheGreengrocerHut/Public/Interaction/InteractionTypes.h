@@ -5,6 +5,7 @@
 
 class AActor;
 class UInteractorComponent;
+class UGrabbableComponent;
 
 UENUM(BlueprintType)
 enum class EInteractAction : uint8
@@ -23,7 +24,7 @@ struct FInteractContext
 	TObjectPtr<UInteractorComponent> Interactor = nullptr;
 
 	UPROPERTY(BlueprintReadOnly)
-	TObjectPtr<AActor> HeldItem = nullptr;
+	TObjectPtr<UGrabbableComponent> HeldItem = nullptr;
 
 	UPROPERTY(BlueprintReadOnly)
 	EInteractAction Action = EInteractAction::Primary;

@@ -21,6 +21,9 @@ public:
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
+protected:
+	virtual void OnRegister() override;
+	
 public:
 	UFUNCTION(BlueprintPure, Category = "Grab")
 	UPrimitiveComponent* GetGrabPrimitive() const { return OwnerRoot.Get(); }

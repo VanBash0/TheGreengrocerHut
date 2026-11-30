@@ -9,6 +9,20 @@ UGrabbableComponent::UGrabbableComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
+void UGrabbableComponent::OnRegister()
+{
+	Super::OnRegister();
+	
+	AActor* Owner = GetOwner();
+	if (!Owner) { return; }
+	
+	UStaticMeshComponent* Mesh = Owner->FindComponentByClass<UStaticMeshComponent>();
+	if (!Mesh) { return; }
+	
+	Mesh->SetCollisionProfileName(TEXT("GrabbaleItem"));
+	Mesh->SetSimulatePhysics(true);
+}
+
 void UGrabbableComponent::BeginPlay()
 {
 	Super::BeginPlay();

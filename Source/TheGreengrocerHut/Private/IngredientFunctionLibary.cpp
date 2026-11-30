@@ -642,6 +642,17 @@ void UIngredientFunctionLibary::CalculateClientResult(const UObject* WorldContex
     }
 }
 
+const FIngredientSeed& UIngredientFunctionLibary::GetIngredientSeedByRowName(const UObject* WorldContextObject, FName RowName, bool& bFound)
+{
+    static FIngredientSeed Empty;
+    UCacheSubsystem* Cache = GetCacheSystem(WorldContextObject);
+    if (!Cache) { bFound = false; return Empty; }
+
+    const FIngredientSeed* Result = Cache->GetIngredientSeedByRowName(RowName);
+    bFound = Result != nullptr;
+    return Result ? *Result : Empty;
+}
+
 namespace
 {
     // Размер пересечения двух мультимножеств FName — используется ТОЛЬКО внутри

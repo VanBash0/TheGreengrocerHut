@@ -59,6 +59,9 @@ public:
 	UGrabbableComponent* Drop();
 	
 public:
+	UFUNCTION(BlueprintPure, Category = "Hold")
+	FVector GetPointToSpawn() const { return GetComponentLocation(); }
+	
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	UInteractableComponent* GetFocusedComponent() const { return FocusedActorComponent.Get(); }
 	

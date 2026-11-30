@@ -307,7 +307,7 @@ FInteractContext UInteractorComponent::MakeContext(EInteractAction Action)
 	FInteractContext Out;
 	
 	Out.Action = Action;
-	Out.HeldItem = HeldActorComponent.IsValid() ? HeldActorComponent->GetOwner() : nullptr;
+	Out.HeldItem = HeldActorComponent.IsValid() ? HeldActorComponent.Get() : nullptr;
 	Out.Interactor = this;
 	
 	return Out;

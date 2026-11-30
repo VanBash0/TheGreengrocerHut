@@ -1,2 +1,0 @@
-#include "Ingredient/Ingredient.h"
-

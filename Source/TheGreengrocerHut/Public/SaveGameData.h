@@ -4,8 +4,11 @@
 #include "GameFramework/SaveGame.h"
 #include "ClientStruct.h"
 #include "DlgMemory.h"
+#include "Misc/Guid.h"
 #include "Symptom/SymptomStructures.h"
 #include "SaveGameData.generated.h"
+
+class ABaseContainerActor;
 
 USTRUCT(BlueprintType)
 struct FDaySnapshot
@@ -59,8 +62,7 @@ struct FGameMetrics
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere)
 	TMap<FName, FSymptomWithWeightsData> SymptomMetrics;
-
-	// Weight of every guest (key = name of the UGuestData): how likely he comes as a person / as a demon
+	
 	UPROPERTY(BlueprintReadOnly, EditAnywhere)
 	TMap<FName, FGuestWeightData> GuestWeights;
 
@@ -80,6 +82,24 @@ struct FGameMetrics
 	float KillingFactor;
 };
 
+USTRUCT(BlueprintType)
+struct FContainerSaveData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
+	FGuid Guid;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
+	TSubclassOf<ABaseContainerActor> ContainerType;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
+	FName DataRowName;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
+	int32 Count;
+};
+
 UCLASS(BlueprintType)
 class USaveGameData : public USaveGame
 {
@@ -94,6 +114,9 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "DialogData")
 	TMap<FName, FGuestMetrics> GuestMetrics;
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Containers")
+	TArray<FContainerSaveData> Containers;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "DialogData")
 	TMap<FGuid, FDlgHistory> DialogHistory;
