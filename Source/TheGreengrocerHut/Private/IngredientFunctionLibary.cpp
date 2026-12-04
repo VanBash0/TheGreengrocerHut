@@ -1,5 +1,10 @@
 #include "IngredientFunctionLibary.h"
+
 #include "Kismet/GameplayStatics.h"
+#include "Engine/AssetManager.h"
+
+#include "Managers/Loop/GameLoop.h"
+#include "GameProjectSettings.h"
 
 //SYSTEM
 void UCacheSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -9,6 +14,8 @@ void UCacheSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     const UGameProjectSettings* ProjectSettings = GetDefault<UGameProjectSettings>();
     if (ProjectSettings)
     {
+        GameSettings = ProjectSettings->GameSettingsAsset.LoadSynchronous();
+        
         _ingredientTable = ProjectSettings->IngredientTable.LoadSynchronous();
         _ingredientSeedTable = ProjectSettings->IngredientSeedTable.LoadSynchronous();
         _symptomTable = ProjectSettings->SymptomTable.LoadSynchronous();
@@ -556,6 +563,9 @@ void UIngredientFunctionLibary::CalculateClientResult(const UObject* WorldContex
     GameLoop->GetCurrentClient(OutResult.Client);
     const FClient& currentClient = OutResult.Client;
 
+    UCacheSubsystem* Cache = GetCacheSystem(WorldContextObject);
+    if (!Cache) { return; }
+    
     FPotionCompareResult Compare;
     ComparePotionToRecipe(WorldContextObject, Ingredients, GameLoop, Compare);
 
@@ -571,7 +581,7 @@ void UIngredientFunctionLibary::CalculateClientResult(const UObject* WorldContex
             OutResult.Result = EPotionResult::Demon_Poisoned;
             OutResult.IsPotionGood = true;
         }
-        else if (Compare.ValidFraction >= GameLoop->GameSettings->DemonStealThreshold)
+        else if (Compare.ValidFraction >= Cache->GameSettings->DemonStealThreshold)
         {
             OutResult.Result = EPotionResult::Demon_GivenGoodPotion;
         }
@@ -586,7 +596,7 @@ void UIngredientFunctionLibary::CalculateClientResult(const UObject* WorldContex
         {
             OutResult.Result = EPotionResult::Human_Poisoned;
         }
-        else if (Compare.ValidFraction >= GameLoop->GameSettings->HumanHealThreshold)
+        else if (Compare.ValidFraction >= Cache->GameSettings->HumanHealThreshold)
         {
             OutResult.Result = EPotionResult::Human_Healed;
             OutResult.IsPotionGood = true;
@@ -597,13 +607,11 @@ void UIngredientFunctionLibary::CalculateClientResult(const UObject* WorldContex
         }
     }
 
-    const TObjectPtr<UGameSettings>& gameSettings = GameLoop->GameSettings;
-
     FGameMetrics gameMetrics;
     GameLoop->GetGameMetrics(gameMetrics);
     const float dayMultiplier = 1.f + 0.02f * (gameMetrics.DayNumber - 1);
 
-    const float* BaseDeltaPtr = gameSettings->PotionResultDeltaMap.Find(OutResult.Result);
+    const float* BaseDeltaPtr = Cache->GameSettings->PotionResultDeltaMap.Find(OutResult.Result);
     float delta = BaseDeltaPtr ? *BaseDeltaPtr : 0.f;
 
     switch (OutResult.Result)
@@ -706,14 +714,16 @@ void UIngredientFunctionLibary::ComparePotionToRecipe(const UObject* WorldContex
     OutCompare = FPotionCompareResult();
     OutCompare.GivenIngredients.Reserve(Ingredients.Num());
     OutCompare.IngredientValidity.Reserve(Ingredients.Num());
-
+    
+    UCacheSubsystem* Cache = GetCacheSystem(WorldContextObject);
+    
     FClient currentClient;
     GameLoop->GetCurrentClient(currentClient);
 
     TArray<FName> neededIngredients;
     GetIngredientsBySymptoms(WorldContextObject, currentClient.Symptoms, neededIngredients);
 
-    const TObjectPtr<UGameSettings>& gameSettings = GameLoop->GameSettings;
+    const TObjectPtr<UGameSettings>& gameSettings = Cache->GameSettings;
 
     FName requiredBase;
     if (currentClient.IsDemon)
@@ -734,10 +744,6 @@ void UIngredientFunctionLibary::ComparePotionToRecipe(const UObject* WorldContex
         playerIngredientNames.Add(bFound ? ingredientName : NAME_None);
     }
     OutCompare.GivenIngredients = playerIngredientNames;
-
-    // === Строим канонический рецепт: база + нужные по симптомам, ===
-    // === сгруппированные по фактическому AddPriority (база сама встанет первой, у неё Priority == -1) ===
-    UCacheSubsystem* Cache = GetCacheSystem(WorldContextObject);
 
     TArray<FName> allRecipeIngredients = neededIngredients;
     if (!requiredBase.IsNone())

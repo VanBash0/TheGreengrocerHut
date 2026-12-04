@@ -6,6 +6,7 @@
 
 class ABaseContainerActor;
 class USaveGameData;
+class USaveSubSystem;
 class AContainerSpawnerPoint;
 struct FContainerSaveData;
 
@@ -25,7 +26,7 @@ public:
 	
 public:
 	UFUNCTION(BlueprintCallable, Category = "Getters")
-	void GetLevelContainers(TArray<ABaseContainerActor*>& OutContainers) const { OutContainers = Containers; }
+	void GetLevelContainers(TArray<ABaseContainerActor*>& OutContainers) const;
 	
 private:
 	void CollectSpawnPoints();
@@ -34,6 +35,12 @@ private:
 	void SpawnNewContainers(const TArray<FName>& NewSymptoms);
 	
 	AContainerSpawnerPoint* GetSpawnPointByType(TSubclassOf<ABaseContainerActor> Type, const FName& DataRowName);
+	
+private:
+	USaveSubSystem* GetSaveSubSystem() const;
+	
+	UFUNCTION()
+	void HandleNeedSave();
 	
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Event")

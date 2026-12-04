@@ -1,5 +1,6 @@
 #include "Dialog/GuestLibrary.h"
 
+#include "Managers/Dialog&Guest/GuestSubsystem.h"
 #include "GameSettings.h"
 
 namespace

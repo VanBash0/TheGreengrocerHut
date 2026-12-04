@@ -21,9 +21,13 @@ public:
 	
 	virtual void OnConstruction(const FTransform& Transform) override;
 	
+#if WITH_EDITOR
+	virtual void PostEditImport() override;
+#endif
+	
 public:
 	ABaseContainerActor* SpawnContainerBySavedData(const FContainerSaveData& SaveData);
-	ABaseContainerActor* SpawnContainerToNewContent(const FName& ContentDataName);
+	ABaseContainerActor* SpawnContainerToNewContent(const FName& ContentDataName, int32 WorldSeed);
 
 	ABaseContainerActor* GetHeldContainer() const { return bUsed ? CurrentContainer : nullptr; }
 	
@@ -60,6 +64,8 @@ private:
 	TObjectPtr<ABaseContainerActor> CurrentContainer;
 	
 private:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Settings", meta = (AllowPrivateAccess = "true"))
 	FGuid Id;
+	
 	bool bUsed = false;
 };

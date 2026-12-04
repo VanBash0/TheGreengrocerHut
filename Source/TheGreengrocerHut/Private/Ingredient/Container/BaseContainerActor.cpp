@@ -1,5 +1,5 @@
 #include "Ingredient/Container/BaseContainerActor.h"
-#include "SaveGameData.h"
+#include "IngredientStructures.h"
 #include "Components/DecalComponent.h"
 #include "Interaction/InteractorComponent.h"
 #include "Interaction/GrabbableComponent.h"
@@ -92,6 +92,9 @@ void ABaseContainerActor::Interact_Implementation(const FInteractContext& Contex
 			InitializeByHeldObject(Context.HeldItem);
 		}
 		
+		UseSound(true);
+		OnGiven.Broadcast(Context.HeldItem);
+		
 		if (UGrabbableComponent* Dropped = Context.Interactor->Drop())
 		{
 			Dropped->GetOwner()->Destroy();
@@ -109,6 +112,8 @@ void ABaseContainerActor::Interact_Implementation(const FInteractContext& Contex
 			CurrentCount--;
 			if (CurrentCount <= 0) { ResetToDefault(); }
 		}
+		
+		UseSound(false);
 		
 		OnTaken.Broadcast(Spawned);
 	}

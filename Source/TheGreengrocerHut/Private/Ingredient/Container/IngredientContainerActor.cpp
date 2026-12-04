@@ -1,9 +1,13 @@
 ﻿#include "Ingredient/Container/IngredientContainerActor.h"
+
+#include "Kismet/GameplayStatics.h"
+
 #include "GameProjectSettings.h"
+#include "Managers/Loop/GameLoop.h"
+#include "Managers/Save/Slots/SaveContainerData.h"
+#include "IngredientFunctionLibary.h"
 #include "Ingredient/IngredientActor.h"
 #include "Interaction/GrabbableComponent.h"
-#include "GameLoop.h"
-#include "IngredientFunctionLibary.h"
 
 AIngredientContainerActor::AIngredientContainerActor()
 {
@@ -72,7 +76,21 @@ void AIngredientContainerActor::InitializeByHeldObject(UGrabbableComponent* Held
 	
 	if (!bInfinityCount) { CurrentCount = 1; }
 	
+	CurrentSavedData.DataRowName = DataRowName;
+	CurrentSavedData.ContainerType = GetClass();
+	
 	Initialize();
+}
+
+int32 AIngredientContainerActor::GetContainerVariationCountBeforeInitialize(UWorld* World, FName TargetDataRowName) const
+{
+	if (!IsValid(World)) { return 0; }
+
+	bool bFound = false;
+	const FIngredient& Data = UIngredientFunctionLibary::GetIngredientByRowName(World, TargetDataRowName, bFound);
+	if (!bFound || !IsValid(Data.Container)) { return 0; }
+
+	return Data.Container->Variations.Num();
 }
 
 void AIngredientContainerActor::InitializeBySavedData(const FContainerSaveData& SavedData)
@@ -82,18 +100,9 @@ void AIngredientContainerActor::InitializeBySavedData(const FContainerSaveData& 
 	DataRowName = SavedData.DataRowName;
 	if (!ResolveData()) { return; }
 	
+	CurrentSavedData = SavedData;
+	
 	CurrentCount = SavedData.Count;
-	Initialize();
-}
-
-void AIngredientContainerActor::InitializeByNewData(FName DataName)
-{
-	if (DataName.IsNone()) { return; }
-	
-	DataRowName = DataName;
-	if (!ResolveData()) { return; }
-	
-	CurrentCount = DEFAULT_ITEM_COUNT;
 	Initialize();
 }
 
@@ -112,10 +121,10 @@ void AIngredientContainerActor::RefreshVisuals()
 		UGameLoop* GameLoop = World->GetSubsystem<UGameLoop>();
 		if (!IsValid(GameLoop)) { return; }
 
-		UGameSettings* Settings = GameLoop->GameSettings;
+		const UGameSettings* Settings = GameLoop->GetGameSettings();
 		if (!IsValid(Settings)) { return; }
 		
-		if (FPriorityData* Data = Settings->IngredientPriorityData.Find(CurrentData->TermsOfUse.AddPriority))
+		if (const FPriorityData* Data = Settings->IngredientPriorityData.Find(CurrentData->TermsOfUse.AddPriority))
 		{
 			DecalDynamicMaterial->SetTextureParameterValue(TEXT("Background"), Data->LabelTexture);
 		}
@@ -157,18 +166,28 @@ UGrabbableComponent* AIngredientContainerActor::SpawnHeldItem(const FVector& Spa
 	return IngredientActor->GrabbableComponent;
 }
 
+void AIngredientContainerActor::UseSound(bool bTaken)
+{
+	if (ContainerType == nullptr) { return; }
+	
+	UGameplayStatics::PlaySoundAtLocation(GetWorld(), ContainerType->SFX, GetActorLocation());
+}
+
 bool AIngredientContainerActor::ExtractContainerVariation(FIngredientContainerVariation& OutVariation, UTexture2D*& OutIcon)
 {
 	OutVariation = FIngredientContainerVariation();
 	OutIcon = nullptr;
 
-	if (!CurrentData) { return false; }
-	if (!IsValid(CurrentData->Container)) { return false; }
+	if (!CurrentData || !IsValid(CurrentData->Container)) { return false; }
 
-	// TODO: выбор вариации (NEED GUID, GUID CONTAINS SPAWN POINT)
-	
-	OutVariation = CurrentData->Container->Variations[0];
+	const TArray<FIngredientContainerVariation>& Vars = CurrentData->Container->Variations;
+	const int32 Idx = ResolveVariationIndex(CurrentSavedData.VariationIndex, Vars.Num());
+	if (Idx == INDEX_NONE) { return false; }
+
+	OutVariation = Vars[Idx];
 	OutIcon = CurrentData->Icon;
+	ContainerType = &Vars[Idx];
+
 	return true;
 }
 

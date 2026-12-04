@@ -38,8 +38,7 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool GuestAlive = true;
-
-	// Does the player know the name from the start. If not, the guest tells it in the dialogue (UDoorDialogState::SeeName)
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bNameKnown = false;
 
@@ -49,8 +48,7 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	int32 VisitCount = 0;
-
-	// The player has seen the guest (the door window was opened with him): only then he is in the book
+	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	bool bSeen = false;
 

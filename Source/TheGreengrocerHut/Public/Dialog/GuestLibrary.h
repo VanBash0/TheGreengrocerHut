@@ -3,11 +3,11 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Dialog/GuestDialogStructs.h"
-#include "Dialog/GuestSubsystem.h"
 #include "ClientStruct.h"
 #include "GuestLibrary.generated.h"
 
 class UGameSettings;
+class UGuestSubsystem;
 
 UCLASS()
 class THEGREENGROCERHUT_API UGuestLibrary : public UBlueprintFunctionLibrary

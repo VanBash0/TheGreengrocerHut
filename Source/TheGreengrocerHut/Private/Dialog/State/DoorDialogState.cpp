@@ -1,14 +1,16 @@
 #include "Dialog/State/DoorDialogState.h"
+
 #include "GameFramework/Actor.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "DlgContext.h"
 #include "DlgManager.h"
+
 #include "Dialog/State/DoorPlayerParticipant.h"
 #include "Dialog/GuestEmotionPicker.h"
-#include "Dialog/GuestSubsystem.h"
 #include "Dialog/GuestDialogStructs.h"
-#include <GameLoop.h>
+#include "Managers/Loop/GameLoop.h"
+#include "Managers/Dialog&Guest/GuestSubsystem.h"
 
 namespace
 {
@@ -80,11 +82,11 @@ void UDoorDialogState::Enter()
 	Super::Enter();
 
 	// The window is open: the player sees the guests of the client
-	if (UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>())
+	if (UGuestSubsystem* GuestSubsystem = GetWorld()->GetSubsystem<UGuestSubsystem>())
 	{
 		for (const FGuestEntry& Entry : Guests)
 		{
-			if (!Entry.bLeft && !Entry.bLeaving && Entry.GuestData) { Loop->MarkGuestSeen(Entry.GuestData); }
+			if (!Entry.bLeft && !Entry.bLeaving && Entry.GuestData) { GuestSubsystem->MarkGuestSeen(Entry.GuestData); }
 		}
 	}
 
@@ -124,15 +126,39 @@ void UDoorDialogState::AcceptCurrentGuest()
 void UDoorDialogState::RejectCurrentGuest()
 {
 	if (bRejectPending) { return; }
-
 	if (!CanReject() || !Guests.IsValidIndex(CurrentGuestIndex)) { return; }
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RejectCurrentGuest: no world."));
+		return;
+	}
+
+	UGuestSubsystem* GuestSystem = World->GetSubsystem<UGuestSubsystem>();
+	UGameLoop* GameLoop    = World->GetSubsystem<UGameLoop>();
+
+	if (!GuestSystem || !GameLoop)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("RejectCurrentGuest: subsystems unavailable (guest=%s, loop=%s)."),
+			GuestSystem ? TEXT("ok") : TEXT("null"),
+			GameLoop    ? TEXT("ok") : TEXT("null"));
+		return;
+	}
+
+	UGuestData* GuestData = Guests[CurrentGuestIndex].GuestData;
+	if (!GuestData)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RejectCurrentGuest: guest data is null."));
+		return;
+	}
 
 	bRejectPending = true;
 
-	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
-	if (!Loop) { return; }
+	const bool bIsDemon = GameLoop->IsCurrentClientDemon();
 
-	Loop->UpdateGuestOutcome(Guests[CurrentGuestIndex].GuestData, EGuestOutcome::Rejected, Guests[CurrentGuestIndex].Modifiers);
+	GuestSystem->UpdateGuestOutcome(GuestData, EGuestOutcome::Rejected, Guests[CurrentGuestIndex].Modifiers, bIsDemon);
 }
 
 void UDoorDialogState::StartGuestLeave(int32 GuestIndex)
@@ -176,10 +202,11 @@ void UDoorDialogState::SeeName()
 	if (!Guests.IsValidIndex(CurrentGuestIndex)) { return; }
 
 	FGuestEntry& Entry = Guests[CurrentGuestIndex];
-	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
-	if (!Entry.GuestData || !Loop) { return; }
+	
+	UGuestSubsystem* GuestSubSystem = GetWorld()->GetSubsystem<UGuestSubsystem>();
+	if (!Entry.GuestData || !GuestSubSystem) { return; }
 
-	Loop->MarkNameKnown(Entry.GuestData);
+	GuestSubSystem->MarkNameKnown(Entry.GuestData);
 	Entry.GuestMetrics = GetGuestRealMetrics(Entry.GuestData);
 }
 
@@ -188,7 +215,7 @@ void UDoorDialogState::OpenDescription(int32 Index)
 	if (!Guests.IsValidIndex(CurrentGuestIndex)) { return; }
 
 	FGuestEntry& Entry = Guests[CurrentGuestIndex];
-	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
+	UGuestSubsystem* Loop = GetWorld()->GetSubsystem<UGuestSubsystem>();
 	if (!Entry.GuestData || !Loop) { return; }
 
 	Loop->UnlockDescription(Entry.GuestData, Index);
@@ -200,10 +227,11 @@ void UDoorDialogState::OpenNote(int32 Index)
 	if (!Guests.IsValidIndex(CurrentGuestIndex)) { return; }
 
 	FGuestEntry& Entry = Guests[CurrentGuestIndex];
-	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
-	if (!Entry.GuestData || !Loop) { return; }
+	
+	UGuestSubsystem* GuestSubSystem = GetWorld()->GetSubsystem<UGuestSubsystem>();
+	if (!Entry.GuestData || !GuestSubSystem) { return; }
 
-	Loop->UnlockNote(Entry.GuestData, Index);
+	GuestSubSystem->UnlockNote(Entry.GuestData, Index);
 	Entry.GuestMetrics = GetGuestRealMetrics(Entry.GuestData);
 }
 
@@ -319,17 +347,16 @@ void UDoorDialogState::SelectDialogOption(int32 OptionIndex)
 
 FGuestMetrics UDoorDialogState::GetGuestRealMetrics(UGuestData* InGuestData) const
 {
-	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
-	if (!Loop) { return InGuestData->DefaultMetrics; }
+	UGuestSubsystem* GuestSubsystem = GetWorld()->GetSubsystem<UGuestSubsystem>();
+	if (!GuestSubsystem) { return InGuestData->DefaultMetrics; }
 	
-	return Loop->GetGuestMetrics(InGuestData);
+	return GuestSubsystem->GetGuestMetrics(InGuestData);
 }
 
 void UDoorDialogState::OnGuestsLoaded()
 {
-	const UWorld* World = GetWorld();
-	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-	UGuestSubsystem* GuestSubsystem = GameInstance ? GameInstance->GetSubsystem<UGuestSubsystem>() : nullptr;
+	UWorld* World = GetWorld();
+	UGuestSubsystem* GuestSubsystem = World ? World->GetSubsystem<UGuestSubsystem>() : nullptr;
 	if (!GuestSubsystem)
 	{
 		UE_LOG(LogTemp, Error, TEXT("[UDoorDialogState] %s: no UGuestSubsystem, the dialogues can't be loaded."), *GetName());
@@ -346,10 +373,7 @@ void UDoorDialogState::OnGuestsLoaded()
 			continue;
 		}
 
-		if (UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>())
-		{
-			Loop->RegisterGuestVisit(Data);
-		}
+		GuestSubsystem->RegisterGuestVisit(Data);
 
 		FGuestEntry& Entry = Guests.AddDefaulted_GetRef();
 		Entry.GuestData = Data;

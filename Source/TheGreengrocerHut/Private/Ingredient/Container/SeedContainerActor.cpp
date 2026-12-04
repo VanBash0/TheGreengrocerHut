@@ -3,6 +3,7 @@
 #include "Interaction/GrabbableComponent.h"
 #include "GardenStructures.h"
 #include "IngredientFunctionLibary.h"
+#include "Kismet/GameplayStatics.h"
 
 ASeedContainerActor::ASeedContainerActor()
 {
@@ -40,7 +41,21 @@ void ASeedContainerActor::InitializeByHeldObject(UGrabbableComponent* HeldItem)
 	
 	if (!bInfinityCount) { CurrentCount = 1; }
 	
+	CurrentSavedData.DataRowName = DataRowName;
+	CurrentSavedData.ContainerType = GetClass();
+	
 	Initialize();
+}
+
+int32 ASeedContainerActor::GetContainerVariationCountBeforeInitialize(UWorld* World, FName TargetDataRowName) const
+{
+	if (!IsValid(World)) { return 0; }
+
+	bool bFound = false;
+	const FIngredientSeed& Data = UIngredientFunctionLibary::GetIngredientSeedByRowName(World, TargetDataRowName, bFound);
+	if (!bFound || !IsValid(Data.Info.SeedContainer)) { return 0; }
+
+	return Data.Info.SeedContainer->Variations.Num();
 }
 
 void ASeedContainerActor::InitializeBySavedData(const FContainerSaveData& SavedData)
@@ -50,18 +65,9 @@ void ASeedContainerActor::InitializeBySavedData(const FContainerSaveData& SavedD
 	DataRowName = SavedData.DataRowName;
 	if (!ResolveData()) { return; }
 	
+	CurrentSavedData = SavedData;
+	
 	CurrentCount = SavedData.Count;
-	Initialize();
-}
-
-void ASeedContainerActor::InitializeByNewData(FName DataName)
-{
-	if (DataName.IsNone()) { return; }
-	
-	DataRowName = DataName;
-	if (!ResolveData()) { return; }
-	
-	CurrentCount = DEFAULT_ITEM_COUNT;
 	Initialize();
 }
 
@@ -81,18 +87,31 @@ UGrabbableComponent* ASeedContainerActor::SpawnHeldItem(const FVector& SpawnPoin
 	return SeedActor->GrabbableComponent;
 }
 
+void ASeedContainerActor::UseSound(bool bTaken)
+{
+	if (ContainerType == nullptr) { return; }
+	
+	UGameplayStatics::PlaySoundAtLocation(GetWorld(), ContainerType->SFX, GetActorLocation());
+}
+
 bool ASeedContainerActor::ExtractContainerVariation(FIngredientContainerVariation& OutVariation, UTexture2D*& OutIcon)
 {
 	OutVariation = FIngredientContainerVariation();
 	OutIcon = nullptr;
 
-	if (!CurrentData) { return false; }
-	if (!IsValid(CurrentData->Info.SeedContainer)) { return false; }
-
-	// TODO: выбор вариации (NEED GUID, GUID CONTAINS SPAWN POINT)
+	if (!CurrentData || !IsValid(CurrentData->Info.SeedContainer)) { return false; }
 	
-	OutVariation = CurrentData->Info.SeedContainer->Variations[0];
+	const TArray<FIngredientContainerVariation>& Vars = CurrentData->Info.SeedContainer->Variations;
+	const int32 Idx = ResolveVariationIndex(CurrentSavedData.VariationIndex, Vars.Num());
+	if (Idx == INDEX_NONE) { return false; }
+	
+	OutVariation = CurrentData->Info.SeedContainer->Variations[CurrentSavedData.VariationIndex];
 	OutIcon = CurrentData->Info.Icon;
+	
+	OutVariation = Vars[Idx];
+	OutIcon = CurrentData->Info.Icon;
+	ContainerType = &Vars[Idx];
+	
 	return true;
 }
 

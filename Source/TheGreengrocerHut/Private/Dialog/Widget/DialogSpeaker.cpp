@@ -1,13 +1,13 @@
 #include "Dialog/Widget/DialogSpeaker.h"
 
-
+#include "PaperSprite.h"
+#include "Engine/GameInstance.h"
 #include "Components/PanelWidget.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
+
+#include "Managers/Dialog&Guest/GuestSubsystem.h"
 #include "Dialog/State/DoorDialogState.h"
-#include "PaperSprite.h"
-#include "Dialog/GuestSubsystem.h"
-#include "Engine/GameInstance.h"
 
 void UDialogSpeaker::NativeOnInitialized()
 {
@@ -103,7 +103,7 @@ void UDialogSpeaker::SetGuest(UDoorDialogState* InState, int32 InGuestIndex)
 	UWorld* World = GetWorld();
 	if (World)
 	{
-		UGuestSubsystem* GuestSubsystem = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UGuestSubsystem>() : nullptr;
+		UGuestSubsystem* GuestSubsystem = World->GetSubsystem<UGuestSubsystem>();
 		if (GuestSubsystem)
 		{
 			GuestSubsystem->OnGuestDataChanged.AddDynamic(this, &UDialogSpeaker::HandleGuestDataChanged);
@@ -191,7 +191,7 @@ void UDialogSpeaker::Unbind()
 	UWorld* World = GetWorld();
 	if (!World) { return; }
 
-	UGuestSubsystem* GuestSubsystem = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UGuestSubsystem>() : nullptr;
+	UGuestSubsystem* GuestSubsystem =  World->GetSubsystem<UGuestSubsystem>();
 	if (GuestSubsystem)
 	{
 		GuestSubsystem->OnGuestDataChanged.RemoveDynamic(this, &UDialogSpeaker::HandleGuestDataChanged);

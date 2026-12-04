@@ -23,18 +23,20 @@ public:
 	void GetIngredientName(FName& OutName) const { OutName = DataRowName; }
 	
 public:
-	virtual void InitializeByHeldObject(UGrabbableComponent* HeldItem) override;
 	virtual void InitializeBySavedData(const FContainerSaveData& SavedData) override;
-	virtual void InitializeByNewData(FName DataName) override;
+	virtual void InitializeByHeldObject(UGrabbableComponent* HeldItem) override;
 	
-	virtual UGrabbableComponent* SpawnHeldItem(const FVector& SpawnPoint) override;
-
+	virtual int32 GetContainerVariationCountBeforeInitialize(UWorld* World, FName TargetDataRowName) const override;
+	
 protected:
 	virtual void RefreshVisuals() override;
 	
 	virtual bool ExtractContainerVariation(FIngredientContainerVariation& OutVariation, UTexture2D*& OutIcon) override;
 	virtual bool CanHandleItem(UGrabbableComponent* HeldItem) const override;
 	virtual FText GetContentNameToShow() const override;
+	
+	virtual UGrabbableComponent* SpawnHeldItem(const FVector& SpawnPoint) override;
+	virtual void UseSound(bool bTaken) override;
 
 #if WITH_EDITOR
 	UFUNCTION()
@@ -53,4 +55,5 @@ protected:
 	
 private:
 	const FIngredient* CurrentData = nullptr;
+	const FIngredientContainerVariation* ContainerType = nullptr;
 };

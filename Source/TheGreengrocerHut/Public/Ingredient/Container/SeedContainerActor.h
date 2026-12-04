@@ -19,11 +19,14 @@ public:
 	virtual void BeginPlay() override;
 	
 public:
-	virtual void InitializeByHeldObject(UGrabbableComponent* HeldItem) override;
 	virtual void InitializeBySavedData(const FContainerSaveData& SavedData) override;
-	virtual void InitializeByNewData(FName DataName) override;
+	virtual void InitializeByHeldObject(UGrabbableComponent* HeldItem) override;
 	
+	virtual int32 GetContainerVariationCountBeforeInitialize(UWorld* World, FName TargetDataRowName) const override;
+
+protected:
 	virtual UGrabbableComponent* SpawnHeldItem(const FVector& SpawnPoint) override;
+	virtual void UseSound(bool bTaken) override;
 	
 protected:
 	virtual bool ExtractContainerVariation(FIngredientContainerVariation& OutVariation, UTexture2D*& OutIcon) override;
@@ -47,4 +50,5 @@ protected:
 	
 private:
 	const FIngredientSeed* CurrentData = nullptr;
+	const FIngredientContainerVariation* ContainerType = nullptr;
 };

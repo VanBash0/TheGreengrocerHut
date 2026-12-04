@@ -4,8 +4,6 @@
 
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "Engine/AssetManager.h"
 #include "AssetRegistry/ARFilter.h"
 
 #include "IngredientStructures.h"
@@ -13,12 +11,13 @@
 #include "Symptom/SymptomStructures.h"
 #include "Converter.h"
 #include "ConverterRecipe.h"
-#include "GameSettings.h"
 #include "ClientStruct.h"
-#include "GameLoop.h"
 #include "NewsPaperStructures.h"
 
 #include "IngredientFunctionLibary.generated.h"
+
+class UGameLoop;
+class UGameSettings;
 
 UCLASS()
 class UCacheSubsystem : public UGameInstanceSubsystem
@@ -30,6 +29,9 @@ public:
     virtual void Deinitialize() override;
     virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
+public:
+    UPROPERTY()
+    TObjectPtr<UGameSettings> GameSettings;
     // ============================================================
     // ИНГРЕДИЕНТЫ (кэш по FName, без хэша)
     // ============================================================

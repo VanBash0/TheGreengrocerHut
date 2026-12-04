@@ -1,6 +1,8 @@
 #include "Dialog/State/DoorWindowManager.h"
+
 #include "GameFramework/Actor.h"
-#include "GameLoop.h"
+
+#include "Managers/Loop/GameLoop.h"
 #include "Dialog/State/DoorExaminationState.h"
 #include "Dialog/State/DoorDialogState.h"
 
