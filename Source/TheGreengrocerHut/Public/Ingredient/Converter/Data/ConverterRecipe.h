@@ -16,5 +16,5 @@ struct FConverterRecipe
     FIngredientRowNameRef To;
 
     UPROPERTY(BlueprintReadWrite, EditAnywhere)
-    int UseAmount = 0;
+    int32 UseAmount = 0;
 };

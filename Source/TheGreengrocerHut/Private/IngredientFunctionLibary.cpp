@@ -140,7 +140,7 @@ void UCacheSubsystem::PopulateConverterCache()
 
     FARFilter Filter;
     Filter.PackagePaths.Add(FName(*_converterFolderPath));
-    Filter.ClassPaths.Add(UConverter::StaticClass()->GetClassPathName());
+    Filter.ClassPaths.Add(UConverterBaseData::StaticClass()->GetClassPathName());
     Filter.bRecursiveClasses = true;
 
     IAssetRegistry& AssetRegistry = AssetManager.GetAssetRegistry();
@@ -148,7 +148,7 @@ void UCacheSubsystem::PopulateConverterCache()
 
     for (const FAssetData& AssetData : AssetDataList)
     {
-        UConverter* Converter = Cast<UConverter>(AssetData.GetAsset());
+        UConverterBaseData* Converter = Cast<UConverterBaseData>(AssetData.GetAsset());
         if (Converter)
         {
             _converterCache.Add(Converter);
@@ -244,7 +244,7 @@ const FSymptomRow* UCacheSubsystem::GetSymptomByIndex(int32 Index)
 }
 
 //GETTERS_CONVERTER
-const TArray<TObjectPtr<UConverter>>& UCacheSubsystem::GetConverterCache()
+const TArray<TObjectPtr<UConverterBaseData>>& UCacheSubsystem::GetConverterCache()
 {
     if (!_converterCacheLoaded)
     {
@@ -254,7 +254,7 @@ const TArray<TObjectPtr<UConverter>>& UCacheSubsystem::GetConverterCache()
     return _converterCache;
 }
 
-const UConverter* UCacheSubsystem::GetConverterByIndex(int32 Index)
+const UConverterBaseData* UCacheSubsystem::GetConverterByIndex(int32 Index)
 {
     if (!_converterCacheLoaded) { PopulateConverterCache(); }
 
@@ -451,13 +451,13 @@ const FSymptomRow& UIngredientFunctionLibary::GetSymptomByIndex(const UObject* W
     return Result ? *Result : Empty;
 }
 
-TArray<UConverter*> UIngredientFunctionLibary::GetAllConverters(const UObject* WorldContextObject)
+TArray<UConverterBaseData*> UIngredientFunctionLibary::GetAllConverters(const UObject* WorldContextObject)
 {
     UCacheSubsystem* Cache = GetCacheSystem(WorldContextObject);
     if (!Cache) return {};
 
-    TArray<UConverter*> Result;
-    for (const TObjectPtr<UConverter>& Converter : Cache->GetConverterCache())
+    TArray<UConverterBaseData*> Result;
+    for (const TObjectPtr<UConverterBaseData>& Converter : Cache->GetConverterCache())
     {
         if (Converter) { Result.Add(Converter.Get()); }
     }
@@ -465,12 +465,12 @@ TArray<UConverter*> UIngredientFunctionLibary::GetAllConverters(const UObject* W
     return Result;
 }
 
-const UConverter* UIngredientFunctionLibary::GetConverterByIndex(const UObject* WorldContextObject, int32 Index, bool& bFound)
+const UConverterBaseData* UIngredientFunctionLibary::GetConverterByIndex(const UObject* WorldContextObject, int32 Index, bool& bFound)
 {
     UCacheSubsystem* Cache = GetCacheSystem(WorldContextObject);
     if (!Cache) { bFound = false; return nullptr; }
 
-    const UConverter* Result = Cache->GetConverterByIndex(Index);
+    const UConverterBaseData* Result = Cache->GetConverterByIndex(Index);
     bFound = Result != nullptr;
 
     return Result;
@@ -510,11 +510,11 @@ void UIngredientFunctionLibary::GetBasePotionBySumptomCount(const UObject* World
 
 void UIngredientFunctionLibary::GetDefaultIngredients(const UObject* WorldContextObject, const TArray<FName>& Ingredients, TArray<FName>& DefaultIngredients)
 {
-    const TArray<UConverter*> converters = GetAllConverters(WorldContextObject);
+    const TArray<UConverterBaseData*> converters = GetAllConverters(WorldContextObject);
 
     TSet<FName> ToNames;
 
-    for (const UConverter* converter : converters)
+    for (const UConverterBaseData* converter : converters)
     {
         if (!converter) continue;
         for (const FConverterRecipe& recipe : converter->RecipeArray) {
@@ -1043,8 +1043,8 @@ void UIngredientFunctionLibary::GetIngredientRawVariants(const UObject* WorldCon
     RawIngredients.Empty();
 
     TMap<FName, FName> recipeMap;
-    const TArray<UConverter*> converters = GetAllConverters(WorldContextObject);
-    for (const UConverter* converter : converters)
+    const TArray<UConverterBaseData*> converters = GetAllConverters(WorldContextObject);
+    for (const UConverterBaseData* converter : converters)
     {
         if (!converter) continue;
         for (const FConverterRecipe& recipe : converter->RecipeArray)

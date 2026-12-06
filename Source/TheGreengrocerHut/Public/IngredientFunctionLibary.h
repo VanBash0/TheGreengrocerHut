@@ -9,7 +9,7 @@
 #include "IngredientStructures.h"
 #include "GardenStructures.h"
 #include "Symptom/SymptomStructures.h"
-#include "Converter.h"
+#include "ConverterBaseData.h"
 #include "ConverterRecipe.h"
 #include "ClientStruct.h"
 #include "NewsPaperStructures.h"
@@ -93,13 +93,13 @@ public:
 private:
     void PopulateConverterCache();
     UPROPERTY()
-    TArray<TObjectPtr<UConverter>> _converterCache;
+    TArray<TObjectPtr<UConverterBaseData>> _converterCache;
     FString _converterFolderPath;
     bool _converterCacheLoaded = false;
 
 public:
-    const TArray<TObjectPtr<UConverter>>& GetConverterCache();
-    const UConverter* GetConverterByIndex(int32 Index);
+    const TArray<TObjectPtr<UConverterBaseData>>& GetConverterCache();
+    const UConverterBaseData* GetConverterByIndex(int32 Index);
 
     // ============================================================
     // ГАЗЕТЫ / ТУТОРИАЛ (прямой доступ к DataTable, без хэша)
@@ -230,10 +230,10 @@ public:
     static void SelectUnlockedRecipe(const TArray<FName>& IngredientNames, const TArray<FConverterRecipe>& AllRecieps, TArray<FConverterRecipe>& OutUnclockedRecieps);
 
     UFUNCTION(BlueprintCallable, Category = "Cache|Converters", meta = (WorldContext = "WorldContextObject"))
-    static TArray<UConverter*> GetAllConverters(const UObject* WorldContextObject);
+    static TArray<UConverterBaseData*> GetAllConverters(const UObject* WorldContextObject);
 
     UFUNCTION(BlueprintCallable, Category = "Cache|Converters", meta = (WorldContext = "WorldContextObject"))
-    static const UConverter* GetConverterByIndex(const UObject* WorldContextObject, int32 Index, bool& bFound);
+    static const UConverterBaseData* GetConverterByIndex(const UObject* WorldContextObject, int32 Index, bool& bFound);
 
     // ============================================================
     // ГАЗЕТЫ — без хэша

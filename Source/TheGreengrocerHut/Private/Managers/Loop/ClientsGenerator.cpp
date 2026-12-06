@@ -167,10 +167,10 @@ void ClientsGenerator::UpdateSymptomPool()
         candidateIngredientNames.AddUnique(symptomPair.Value.IngredientRow.RowName);
     }
 
-    TArray<UConverter*> converters = UIngredientFunctionLibary::GetAllConverters(worldContextObject);
+    TArray<UConverterBaseData*> converters = UIngredientFunctionLibary::GetAllConverters(worldContextObject);
 
     TMap<FName, FName> recipeMap;
-    for (const UConverter* converter : converters)
+    for (const UConverterBaseData* converter : converters)
     {
         if (!converter) continue;
         for (const FConverterRecipe& recipe : converter->RecipeArray)
