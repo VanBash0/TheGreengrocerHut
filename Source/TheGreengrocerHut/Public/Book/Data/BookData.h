@@ -34,6 +34,9 @@ class THEGREENGROCERHUT_API UBookData : public UPrimaryDataAsset
 	
 public:
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Category = "Base")
+	FText BookInteractionName;
+	
+	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Category = "Base")
 	TObjectPtr<UCoverData> Cover;
 
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Category = "Base")

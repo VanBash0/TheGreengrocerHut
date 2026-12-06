@@ -67,9 +67,9 @@ bool AConverterBase::CanInteract_Implementation(const FInteractContext& Context)
 {
 	if (!IsValid(Context.HeldItem)) { return false; }
 	
-	if (AIngredientActor* IngredientActor = Cast<AIngredientActor>(Context.HeldItem->GetOwner()))
+	if (AIngredientActor* Ingredient = Cast<AIngredientActor>(Context.HeldItem->GetOwner()))
 	{
-		return  CanAccept(IngredientActor->IngredientNameRef.RowName);
+		return  CanAccept(Ingredient->IngredientNameRef.RowName);
 	}
 	
 	return false;
@@ -77,8 +77,17 @@ bool AConverterBase::CanInteract_Implementation(const FInteractContext& Context)
 
 void AConverterBase::Interact_Implementation(const FInteractContext& Context)
 {
+	if (!CanInteract(Context)) { return; }
 	
+	IngredientActor = Cast<AIngredientActor>(Context.HeldItem->GetOwner());
+	if (!IsValid(IngredientActor)) { return; }
 }
+
+FText AConverterBase::GetPrompt_Implementation(const FInteractContext& Context) const
+{
+	return IInteractable::GetPrompt_Implementation(Context);
+}
+
 
 void AConverterBase::RegisterAction()
 {

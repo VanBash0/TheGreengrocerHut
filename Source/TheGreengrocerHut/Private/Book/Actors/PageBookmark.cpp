@@ -1,5 +1,6 @@
 #include "Book/Actors/PageBookmark.h"
 #include "Book/Actors/Book.h"
+#include "Book/Actors/ExitBookmark.h"
 #include "Book/Actors/Page.h"
 #include "Book/Data/BookData.h"
 #include "Book/Data/CoverData.h"
@@ -74,7 +75,11 @@ void APageBookmark::AttachToBook()
 	if (bIsFixedBookmark)
 	{
 		SetActorRelativeLocation(OwningBook->GetBookmarkLocationForPage(TargetPage, FixedYOffset));
-		OwningBook->ExitBookmark = this;
+		
+		if (AExitBookmark* e = Cast<AExitBookmark>(this))
+		{
+			OwningBook->ExitBookmark = e;	
+		}
 	}
 	else
 	{
@@ -161,7 +166,7 @@ void APageBookmark::HandleCursorClicked(UPrimitiveComponent* TouchedComponent, F
 
 void APageBookmark::OnBookmarkClicked_Implementation()
 {
-	if (!OwningBook) { return; }
+	if (!OwningBook || OwningBook->bIsFlippingSequenceActive) { return; }
 
 	OwningBook->GoToPage(TargetPage);
 }

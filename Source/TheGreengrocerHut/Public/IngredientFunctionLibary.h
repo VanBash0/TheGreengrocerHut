@@ -9,8 +9,8 @@
 #include "IngredientStructures.h"
 #include "GardenStructures.h"
 #include "Symptom/SymptomStructures.h"
-#include "ConverterBaseData.h"
-#include "ConverterRecipe.h"
+#include "Ingredient/Converter/Data/ConverterBaseData.h"
+#include "Ingredient/Converter/Data/ConverterRecipe.h"
 #include "ClientStruct.h"
 #include "NewsPaperStructures.h"
 

@@ -2,14 +2,17 @@
 
 #include "CoreMinimal.h"
 #include "Components/BoxComponent.h"
+#include "Interaction/Interfaces/Interactable.h"
 #include "Book.generated.h"
 
+class AExitBookmark;
 class APage;
 class APageBookmark;
 class ABookViewer;
 class UBookData;
 class UPageData;
 class UBookPageBase;
+class UInteractableComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPageChanged, int32, PrevPageN, int32, CurPageN);
 
@@ -30,15 +33,17 @@ public:
 };
 
 UCLASS(BlueprintType)
-class THEGREENGROCERHUT_API ABook : public AActor
+class THEGREENGROCERHUT_API ABook : public AActor, public IInteractable
 {
 	GENERATED_BODY()
 
 public:
 	ABook();
-
+	
+	virtual void OnConstruction(const FTransform& Transform) override;
+	
 	virtual void BeginPlay() override;
-
+		
 	UFUNCTION(BlueprintCallable, Category = "Base")
 	void OnBookCliked(UPrimitiveComponent* TouchedComponent, FKey ButtonPressed);
 
@@ -62,7 +67,15 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Base")
 	void OnCloseBook();
 	void OnCloseBook_Implementation();
-
+	
+	UFUNCTION()
+	void HandleOnPageChanged(int32 PrevPageN, int32 CurPageN);
+	
+public:
+	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
+	virtual void Interact_Implementation(const FInteractContext& Context) override;
+	virtual FText GetPrompt_Implementation(const FInteractContext& Context) const override;
+	
 public:
 	UFUNCTION(BlueprintCallable, Category = "BookViewer")
 	bool TryEnterByViewer();
@@ -70,6 +83,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BookViewer")
 	bool TryExitByViewer();
 
+	UFUNCTION(BlueprintCallable, Category = "Behaviour")
+	void ExitFromBook();
+	
 public:
 	UFUNCTION(BlueprintCallable, Category = "Page|Control")
 	void NextPage();
@@ -109,6 +125,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Page|Pool|Helpers")
 	APage* GetPageByNumber(int32 PageN);
+	
 	UFUNCTION(BlueprintCallable, Category = "Page|Pool")
 	void GetOrCreatePage(int32 PageNumber, APage*& Page, bool bFullInit = true);
 
@@ -171,6 +188,14 @@ public:
 	FVector GetBookmarkLocationForPage(int32 StartPage, float YOffset) const;
 
 public:
+	UFUNCTION(BlueprintCallable, Category = "Book|Move")
+	void UpdateMoveBook();
+	
+public:
+	UPROPERTY(BlueprintAssignable, EditDefaultsOnly, Category = "Default")
+	FOnPageChanged OnPageChanged;
+	
+public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Component")
 	TObjectPtr<USkeletalMeshComponent> MeshComp;
 
@@ -179,7 +204,10 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Component")
 	TObjectPtr<UBoxComponent> BookCollision;
-
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Component")
+	TObjectPtr<UInteractableComponent> InteractableComponent;
+	
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BookViewer")
 	TObjectPtr<ABookViewer> OwnerViewer;
@@ -214,7 +242,13 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Visual")
 	FVector BookCollisionExtentOpened;
-
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Move")
+	float BookMoveOffsetX = 115.0f;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Move")
+	float BookMoveSpeed = 2.0f;
+	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Visual")
 	float DefaultOffsetSpeed = 7.5f;
 
@@ -240,7 +274,7 @@ public:
 	FVector2D BookmarkZInterval = FVector2D(0, -20.0f);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Bookmark")
-	TSubclassOf<APageBookmark> ExitBookmarkClass;
+	TSubclassOf<AExitBookmark> ExitBookmarkClass;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Bookmark")
 	float ExitBookmarkYOffset = 0.0f;
@@ -248,6 +282,9 @@ public:
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime|Flags")
 	bool bCanFlipPage;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime|Flags")
+	bool bInBook = false;
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime|PageControl")
@@ -295,6 +332,15 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = "Page|Fade")
 	FTimerHandle OffsetTimerHandler;
 
+	UPROPERTY(Transient)
+	FVector TargetPointMesh = FVector::ZeroVector;
+
+	UPROPERTY(Transient)
+	FVector TargetPointCollision = FVector::ZeroVector;
+
+	UPROPERTY(Transient)
+	FTimerHandle BookMoveTimer;
+	
 public:
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = "Page|Chapter")
 	TMap<TSubclassOf<UBookPageBase>, FChapterRuntimeInfo> ChapterMetrics;
@@ -303,9 +349,5 @@ public:
 	TMap<TSubclassOf<UBookPageBase>, TObjectPtr<APageBookmark>> Bookmarks;
 
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = "Page|Chapter")
-	TObjectPtr<APageBookmark> ExitBookmark;
-
-public:
-	UPROPERTY(BlueprintAssignable, EditDefaultsOnly, Category = "Default")
-	FOnPageChanged OnPageChanged;
+	TObjectPtr<AExitBookmark> ExitBookmark;
 };

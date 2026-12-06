@@ -14,6 +14,8 @@ bool UConverterBaseData::ContainsRecipe(FName IngredientRowName)
 
 const FConverterRecipe& UConverterBaseData::GetRecipe(FName IngredientRowName)
 {
+    static const FConverterRecipe FaildResult = { NAME_None, NAME_None, 0 };
+    
     if (ContainsRecipe(IngredientRowName))
     {
         for (const auto& recipe : RecipeArray)
@@ -24,5 +26,5 @@ const FConverterRecipe& UConverterBaseData::GetRecipe(FName IngredientRowName)
             }
         }
     }
-    return { NAME_None, NAME_None, 0 };
+    return FaildResult;
 }

@@ -1,10 +1,13 @@
 #include "Book/Actors/Book.h"
 #include "Book/Actors/Page.h"
 #include "Book/BookViewer.h"
+#include "Book/Actors/ExitBookmark.h"
 #include "Book/Actors/PageBookmark.h"
 #include "Book/Widget/BookPageBase.h"
 #include "Book/Data/BookData.h"
 #include "Engine/EngineTypes.h"
+#include "Interaction/GrabbableComponent.h"
+#include "Interaction/InteractableComponent.h"
 
 ABook::ABook()
 {
@@ -20,6 +23,17 @@ ABook::ABook()
 
 	BookCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("BookCollison"));
 	BookCollision->SetupAttachment(MeshComp);
+	
+	InteractableComponent = CreateDefaultSubobject<UInteractableComponent>(TEXT("Interactable"));
+}
+
+void ABook::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	
+	if (!IsValid(BookData) || !IsValid(BookData->Cover) || !IsValid(MeshComp)) { return; }
+	
+	MeshComp->SetSkeletalMesh(BookData->Cover->SM_Cover);
 }
 
 void ABook::BeginPlay()
@@ -30,6 +44,8 @@ void ABook::BeginPlay()
 
 	MeshComp->OnClicked.AddDynamic(this, &ABook::OnBookCliked);
 
+	OnPageChanged.AddDynamic(this, &ABook::HandleOnPageChanged);
+	
 	BookCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	UpdateBoxCollisionExtent();
 }
@@ -143,7 +159,7 @@ void ABook::CreateExitBookmark()
 	if (!ExitBookmarkClass) { return; }
 	if (TotalPageCount < 2) { return; }
 
-	APageBookmark* Bookmark = GetWorld()->SpawnActor<APageBookmark>(ExitBookmarkClass);
+	AExitBookmark* Bookmark = GetWorld()->SpawnActor<AExitBookmark>(ExitBookmarkClass);
 	if (!Bookmark) { return; }
 
 	Bookmark->InitializeFixedBookmark(this, TotalPageCount - 2, ExitBookmarkYOffset);
@@ -154,6 +170,7 @@ void ABook::OnOpenBook_Implementation()
 	CurrentWindowSize = DefaultWindowSize;
 
 	bCanFlipPage = true;
+	bInBook = true;
 
 	BookCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
@@ -169,11 +186,45 @@ void ABook::OnCloseBook_Implementation()
 	CurrentWindowSize = 2;
 
 	bCanFlipPage = false;
+	bInBook = false;
 
 	UpdateWindow();
 
 	bool IsBookClosed = CurPageNumber == -1 || CurPageNumber > TotalPageCount;
 	BookCollision->SetCollisionEnabled(IsBookClosed ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
+}
+
+void ABook::HandleOnPageChanged(int32 PrevPageN, int32 CurPageN)
+{
+	bool NeedMove = false;
+	
+	if (PrevPageNumber == -1 || PrevPageNumber > TotalPageCount)
+	{
+		NeedMove = true;
+	}
+	else if (CurPageNumber == -1 || CurPageNumber > TotalPageCount)
+	{
+		NeedMove = true;
+	}
+	
+	if (NeedMove)
+	{
+		FTimerManagerTimerParameters Params;
+		Params.bLoop = true;
+		Params.bMaxOncePerFrame = true;
+		Params.FirstDelay = 0.f;
+		GetWorldTimerManager().SetTimer(BookMoveTimer, this, &ABook::UpdateMoveBook, 0.01f, Params);
+		
+		const bool bClosed = (CurPageNumber == -1) || (CurPageNumber > TotalPageCount);
+		const double Offset = bClosed ? BookMoveOffsetX : 0.0;
+		const int32 Dir = (CurPageNumber > TotalPageCount) ? -1 : 1;
+
+		const FVector MeshLoc = MeshComp->GetRelativeLocation();
+		TargetPointMesh = FVector(Dir * Offset, MeshLoc.Y, MeshLoc.Z);
+
+		const FVector ColLoc = BookCollision->GetRelativeLocation();
+		TargetPointCollision = FVector((Dir * -1) * Offset, ColLoc.Y, ColLoc.Z);
+	}
 }
 
 bool ABook::TryEnterByViewer()
@@ -188,6 +239,13 @@ bool ABook::TryExitByViewer()
 	if (!OwnerViewer) { return false; }
 
 	return OwnerViewer->TryExit();
+}
+
+void ABook::ExitFromBook()
+{
+	if (!bInBook) { return; }
+	
+	TryExitByViewer();
 }
 
 int32 ABook::GetNextPageNumber(int32 From) const
@@ -703,6 +761,23 @@ FVector ABook::GetBookmarkLocationForPage(int32 StartPage, float YOffset) const
 	return offsetVector;
 }
 
+void ABook::UpdateMoveBook()
+{
+	const float DeltaTime = 0.01f;
+
+	MeshComp->SetRelativeLocation(FMath::VInterpTo(MeshComp->GetRelativeLocation(), TargetPointMesh, DeltaTime, BookMoveSpeed));
+	BookCollision->SetRelativeLocation(FMath::VInterpTo(BookCollision->GetRelativeLocation(), TargetPointCollision, DeltaTime, BookMoveSpeed));
+
+	if (MeshComp->GetRelativeLocation().Equals(TargetPointMesh, 0.1))
+	{
+		if (GetWorldTimerManager().IsTimerActive(BookMoveTimer) || BookMoveTimer.IsValid())
+		{
+			GetWorldTimerManager().ClearTimer(BookMoveTimer);
+			BookMoveTimer.Invalidate();
+		}
+	}
+}
+
 FVector ABook::GetBookmarkAttachedLocation(TSubclassOf<UBookPageBase> ChapterType)
 {
 	if (!BookData) { return FVector::Zero(); }
@@ -732,4 +807,23 @@ FVector ABook::GetBookmarkAttachedLocation(TSubclassOf<UBookPageBase> ChapterTyp
 	}
 
 	return GetBookmarkLocationForPage(StartPage, YOffset);
+}
+
+FText ABook::GetPrompt_Implementation(const FInteractContext& Context) const
+{
+	return BookData->BookInteractionName;
+}
+
+bool ABook::CanInteract_Implementation(const FInteractContext& Context) const
+{
+	if (IsValid(Context.HeldItem) || Context.Action != EInteractAction::Primary) { return false; }
+	
+	return !bInBook;
+}
+
+void ABook::Interact_Implementation(const FInteractContext& Context)
+{
+	if (!IInteractable::Execute_CanInteract(this, Context)) { return; }
+
+	TryEnterByViewer();
 }
