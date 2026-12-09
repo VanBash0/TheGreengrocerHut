@@ -15,6 +15,8 @@ class UBookPageBase;
 class UInteractableComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPageChanged, int32, PrevPageN, int32, CurPageN);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBookOpen);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBookClose);
 
 USTRUCT(BlueprintType)
 struct FChapterRuntimeInfo
@@ -195,6 +197,11 @@ public:
 	UPROPERTY(BlueprintAssignable, EditDefaultsOnly, Category = "Default")
 	FOnPageChanged OnPageChanged;
 	
+	UPROPERTY(BlueprintAssignable, EditDefaultsOnly, Category = "Default")
+	FOnBookOpen OnBookOpen;
+	
+	UPROPERTY(BlueprintAssignable, EditDefaultsOnly, Category = "Default")
+	FOnBookClose OnBookClose;
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Component")
 	TObjectPtr<USkeletalMeshComponent> MeshComp;

@@ -58,12 +58,15 @@ void UInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 
 void UInteractorComponent::HandleAction(EInteractAction Action)
 {
+	FInteractContext Context = MakeContext(Action);	
+	
+	OnAction.Broadcast(Context);
+	
 	if (FocusedActorComponent.IsValid())
 	{
 		AActor* Owner = FocusedActorComponent->GetOwner();
 		if (Owner->Implements<UInteractable>())
 		{
-			FInteractContext Context = MakeContext(Action);			
 			if (IInteractable::Execute_CanInteract(Owner, Context))
 			{
 				IInteractable::Execute_Interact(Owner, Context);

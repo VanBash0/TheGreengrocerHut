@@ -32,8 +32,8 @@ public:
     TObjectPtr<USoundBase> FinishedSound;
 
     UFUNCTION(BlueprintPure)
-    bool ContainsRecipe(FName IngredientRowName);
+    bool ContainsRecipe(FName IngredientRowName) const;
 
     UFUNCTION(BlueprintPure)
-    const FConverterRecipe& GetRecipe(FName IngredientRowName);
+    const FConverterRecipe& GetRecipe(FName IngredientRowName) const;
 };

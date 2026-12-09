@@ -32,6 +32,8 @@ struct FInteractionInfo
 	}
 };
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAction, FInteractContext&, Context);
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFocusChangedInteractorSignature, UInteractableComponent*, NewFocus);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInteractableInfoChangedInteractorSignature, FInteractionInfo, Info);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHeldChangedInteractorSignature, UGrabbableComponent*, Item);
@@ -93,6 +95,9 @@ public:
 	
 	UPROPERTY(BlueprintAssignable, Category = "Interaction")
 	FOnHeldChangedInteractorSignature OnHeldChanged;
+	
+	UPROPERTY(BlueprintAssignable, Category = "Interaction")
+	FOnAction OnAction;
 	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trace")

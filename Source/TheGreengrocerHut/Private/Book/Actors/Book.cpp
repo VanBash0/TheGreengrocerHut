@@ -177,10 +177,14 @@ void ABook::OnOpenBook_Implementation()
 	UpdateWindow();
 
 	StartOffsetPageProcess();
+	
+	OnBookOpen.Broadcast();
 }
 
 void ABook::OnCloseBook_Implementation()
 {
+	OnBookClose.Broadcast();
+	
 	StopOffsetPageProcess();
 
 	CurrentWindowSize = 2;

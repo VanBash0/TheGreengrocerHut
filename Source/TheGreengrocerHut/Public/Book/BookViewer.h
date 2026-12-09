@@ -5,6 +5,7 @@
 #include "Engine/TimerHandle.h"
 #include "BookViewer.generated.h"
 
+class UBookData;
 class ABook;
 class APlayerController;
 
@@ -47,6 +48,10 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
+public:
+	UFUNCTION(BlueprintCallable, Category = "Helpers")
+	ABook* GetBookByData(const UBookData* BookData);
+	
 public:
 	UFUNCTION(BlueprintCallable, Category = "EnterExit")
 	bool TryEnter(ABook* StartBook);

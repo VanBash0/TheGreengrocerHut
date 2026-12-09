@@ -3,16 +3,27 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/Interfaces/Interactable.h"
+#include "Common/AttachTween.h"
 #include "ConverterBase.generated.h"
 
-struct FConverterRecipe;
-
+class UInteractableComponent;
 class AIngredientActor;
 class UConverterBaseData;
-class UInteractableComponent;
+class AConverterViewer;
+class UBoxComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConverterProgress, float, Progress);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConverterFinished, FName, ResultRowName);
+
+UENUM()
+enum class EConverterState : uint8
+{
+	Inactive,
+	Entering,
+	Ready,
+	Process,
+	Finished
+};
 
 UCLASS(Abstract)
 class THEGREENGROCERHUT_API AConverterBase : public AActor, public IInteractable
@@ -21,68 +32,101 @@ class THEGREENGROCERHUT_API AConverterBase : public AActor, public IInteractable
 
 public:
 	AConverterBase();
-	
-	virtual UConverterBaseData* GetData() const PURE_VIRTUAL(AConverterBase::GetData, return nullptr;);
-
-	UFUNCTION(BlueprintPure, Category = "Converter")
-	virtual bool CanAccept(FName IngredientRowName) const;
-
-	UFUNCTION(BlueprintCallable, Category = "Converter")
-	virtual bool InsertIngredient(AIngredientActor* Ingredient, FName IngredientRowName);
+	virtual void Tick(float DeltaTime) override;
 	
 public:
-	void Activate();
-	void Deactivate();
+	virtual const UConverterBaseData* GetConverterData() const PURE_VIRTUAL(AConverterBase::GetConverterData, return nullptr;);
+
+	const AIngredientActor* GetHeldIngredient() const { return HeldIngredient.Get(); }
+	EConverterState GetState() const { return CurrentState; }
+	bool HasIngredient() const { return HeldIngredient.IsValid(); }
+	float GetProgress() const;
+	bool CanAccept(const AIngredientActor* Ingredient) const;
+	bool IsFocusedInViewer() const;
+	bool CanExitToAnotherConverter() const;
+	
+public:
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Base")
+	void OnEnterConverter();
+	void OnEnterConverter_Implementation();
+
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Base")
+	void OnExitConverter();
+	void OnExitConverter_Implementation();
+	
+	void EnterByIngredient(AIngredientActor* Ingredient);
+	AIngredientActor* TakeIngredient();
+	void ExitFromConverter();
+
+protected:
+	UFUNCTION(BlueprintCallable, Category = "Viewer")
+	void InvokeViewerOnEnter();
+
+	UFUNCTION(BlueprintCallable, Category = "Viewer")
+	void InvokeViewerOnExit();
+	
+	UFUNCTION(BlueprintCallable, Category = "Viewer")
+	void EnterInAnotherConverter(AIngredientActor* Ingredient);
 	
 public:
 	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
 	virtual void Interact_Implementation(const FInteractContext& Context) override;
 	virtual FText GetPrompt_Implementation(const FInteractContext& Context) const override;
 
-public:
-	UFUNCTION(BlueprintPure, Category = "Converter")
-	bool IsActive() const { return bActive; }
+protected:
+	UFUNCTION(BlueprintNativeEvent, Category = "Base")
+	void OnIngredientAttached();
+	virtual void OnIngredientAttached_Implementation() {}
 	
-	UFUNCTION(BlueprintPure, Category = "Converter")
-	bool HasIngredient() const { return IngredientActor != nullptr; }
-	
-	UFUNCTION(BlueprintPure, Category = "Converter")
-	float GetProgress() const { return Progress; }
+	virtual void ConvertIngredient(AIngredientActor* Old, FName ResultRowName);
 
+	void RegisterAction(int32 Amount = 1);
+	void RegisterMiss();
+	virtual void FinishRecipe();
+	
+private:
+	void AttachIngredient();
+	void ResetStation();
+	
 public:
 	UPROPERTY(BlueprintAssignable)
 	FOnConverterProgress OnProgress;
 	
 	UPROPERTY(BlueprintAssignable)
 	FOnConverterFinished OnFinished;
-
+	
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Component")
 	TObjectPtr<USceneComponent> Root;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<UInteractableComponent> InteractableComponent;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Component")
+	TObjectPtr<USceneComponent> IngredientRoot;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<USceneComponent> IngredientSlot;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Component")
+	TObjectPtr<UBoxComponent> ViewAreaCollision;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Component")
+	TObjectPtr<UInteractableComponent> Interaction;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "ConverterViewer")
+	TObjectPtr<AConverterViewer> OwnerViewer;
 
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach", meta = (ClampMin = "0.0"))
+	float AttachDuration = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	float AttachArcHeight = 12.0f;
+	
 protected:
-	UPROPERTY(BlueprintReadOnly, Category = "Runtime")
-	TObjectPtr<AIngredientActor> IngredientActor;
+	EConverterState CurrentState = EConverterState::Inactive;
 
-protected:
-	void RegisterAction();
-	void Finish();
+	TWeakObjectPtr<AIngredientActor> HeldIngredient;
 
-	virtual void OnIngredientInserted() {}
-	virtual void OnActivated() {}
-	virtual void OnDeactivated() {}
-	virtual void OnConverterFinished() {}
+	FName ResultRow = NAME_None;
+	int32 RequiredActions = 0;
+	int32 CurrentActions = 0;
 
-protected:
-	const FConverterRecipe* CurrentReciep;
-
-	int32 ActionsDone = 0;
-	float Progress = 0.f;
-	bool bActive = false;
+private:
+	FAttachTween AttachTween;
 };

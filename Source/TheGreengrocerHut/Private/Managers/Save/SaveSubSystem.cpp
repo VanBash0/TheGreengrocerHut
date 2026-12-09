@@ -20,8 +20,6 @@ void USaveSubSystem::Initialize(FSubsystemCollectionBase& Collection)
 void USaveSubSystem::Deinitialize()
 {
     UE_LOG(LogSaveSubSystem, Log, TEXT("Deinitialize: final synchronous save"));
-    
-    SaveAll(false);
 
     LoadedSaves.Empty();
     SlotStates.Empty();

@@ -13,7 +13,7 @@ public class TheGreengrocerHut : ModuleRules
         PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "..", "..", "Plugins", "DlgSystem", "Source", "DlgSystem"));
 
         PublicDependencyModuleNames.AddRange(new string[]
-		{ "Core", "CoreUObject", "Engine", "InputCore", "StructUtils",
+		{ "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "StructUtils",
 			"SubstanceCore", "DeveloperSettings", "UMG", "GameplayTags",
             "Paper2D", "DlgSystem", "Slate", "SlateCore"});
 

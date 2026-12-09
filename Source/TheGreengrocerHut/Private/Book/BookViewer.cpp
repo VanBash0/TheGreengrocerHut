@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "Book/Data/BookData.h"
 
 ABookViewer::ABookViewer()
 {
@@ -83,6 +84,21 @@ void ABookViewer::Tick(float DeltaTime)
 	{
 		SetActorTickEnabled(false);
 	}
+}
+
+ABook* ABookViewer::GetBookByData(const UBookData* BookData)
+{
+	for (const auto& Slot : BookSlots)
+	{
+		if (!IsValid(Slot.Book)) { continue; }
+		
+		if (Slot.Book->BookData == BookData)
+		{
+			return Slot.Book;
+		}
+	}
+	
+	return nullptr;
 }
 
 bool ABookViewer::TryEnter(ABook* StartBook)
