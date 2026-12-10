@@ -206,7 +206,7 @@ bool AConverterBase::CanInteract_Implementation(const FInteractContext& Context)
 {
 	if (!IsValid(Context.HeldItem)) { return false; }
 	if (Context.Action != EInteractAction::Primary) { return false; }
-	if (!IsValid(OwnerViewer) || !OwnerViewer->CanStartEnter()) { return false; }
+	if (!IsValid(OwnerViewer) || !OwnerViewer->CanEnter()) { return false; }
 	
 	const AIngredientActor* Ingredient = Cast<AIngredientActor>(Context.HeldItem->GetOwner());
 	if (!Ingredient) { return false; }

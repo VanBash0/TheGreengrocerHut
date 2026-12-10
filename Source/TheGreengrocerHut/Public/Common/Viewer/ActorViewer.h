@@ -2,10 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Misc/DataValidation.h"
 #include "ActorViewer.generated.h"
+
+class IViewerSlotActor;
 
 class UBoxComponent;
 class APlayerController;
+struct FInteractContext;
 
 class UCameraComponent;
 class UPointLightComponent;
@@ -27,7 +31,7 @@ struct FViewerSlot
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TObjectPtr<AActor> Actor;
+	TObjectPtr<AActor> SlotActor;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (MakeEditWidget = true))
 	FTransform ViewTransform;
@@ -43,13 +47,62 @@ class THEGREENGROCERHUT_API AActorViewer : public AActor
 public:
 	AActorViewer();
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	
 public:
-	virtual void Tick(float DeltaSeconds) override;
+	bool TryEnter(int32 StartIndex);
+	
+	UFUNCTION(BlueprintCallable, Category = "EnterExit")
+	void RequestExit();
+	
+	virtual bool CanEnter() const { return CurrentState == EViewerState::Inactive; }
+	virtual bool CanExit() const { return CurrentState == EViewerState::Active; }
+
 	virtual bool NeedStopTick() const;
 	
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Enter")
+	void OnStartEntering();
+	
+	UFUNCTION(BlueprintImplementableEvent, Category = "Exit")
+	void OnStartExiting();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Exit")
+	void OnFinishExiting();
+	
 protected:
-	virtual void MakeRuntimeSlots() PURE_VIRTUAL(AActorViewer::MakeRuntimeSlots, return;);
+	virtual void BeginEnter();
+	virtual void BeginExit();
+	
+	virtual void NotifySlotsEnter();
+	virtual void NotifySlotsExit();
+	
+	void FinishEnter();
+	void FinishExit();
+	
+	UFUNCTION()
+	virtual void HandlePlayerAction(FInteractContext& Context);
+	
+protected:
+	virtual void SetFocusedIndex(int32 NewIndex);
+	void SnapCameraToFocus();
+	
+protected:
+	AActor* GetFocusedActor() const { return BindSlots.IsValidIndex(FocusedIndex) ? BindSlots[FocusedIndex].SlotActor : nullptr; }
+	const AActor* FindActorAtWorldPoint(const FVector& Point) const;
+	
+	void UpdateFocusFromCursor(APlayerController* PC);
+	virtual bool NeedSwitchFocus(APlayerController* PC, FBox2D& FocusedRect, int32& OutIndex);
+	
+	void UpdateCameraRig(float DeltaTime);
+	void UpdateParallax(float DeltaTime);
+
+	void InitLightAtFocus();
+	void UpdateLightTarget(APlayerController* PC);
+	void UpdateLight(float DeltaTime, bool bOn);
+
+	bool GetActorScreenRect(const int32 SlotIndex, APlayerController* PC, FBox2D& OutRect) const;
+	static float DistanceToRect(const FBox2D& Rect, const FVector2D& Point);
 	
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Event")
@@ -72,9 +125,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Bind")
 	TArray<FViewerSlot> BindSlots;
 	
+protected:
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+	
+	virtual void MakeRuntimeSlots() PURE_VIRTUAL(AActorViewer::MakeRuntimeSlots, return;);
 	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Blend", meta = (ClampMin = "0.0"))
@@ -124,30 +180,8 @@ protected:
 	int32 FocusedIndex = INDEX_NONE;
 	
 protected:
-	void SetFocusedIndex(int32 NewIndex);
-	void SnapCameraToFocus();
-	
-protected:
-	AActor* GetFocusedActor() const { return BindSlots.IsValidIndex(FocusedIndex) ? BindSlots[FocusedIndex].Actor.Get() : nullptr; }
-	const AActor* FindActorAtWorldPoint(const FVector& Point) const;
-	
-	void UpdateFocusFromCursor(APlayerController* PC);
-	virtual bool NeedSwitchFocus(APlayerController* PC, FBox2D& FocusedRect, int32& OutIndex);
-	
-	void UpdateCameraRig(float DeltaTime);
-	void UpdateParallax(float DeltaTime);
-
-	void InitLightAtFocus();
-	void UpdateLightTarget(APlayerController* PC);
-	void UpdateLight(float DeltaTime, bool bOn);
-
-	bool GetActorScreenRect(const int32 SlotIndex, APlayerController* PC, FBox2D& OutRect) const;
-	static float DistanceToRect(const FBox2D& Rect, const FVector2D& Point);
-	
-	virtual const UBoxComponent* ExtractBoxComponent(const int32 SlotIndex) const;
-	
-protected:
 	TWeakObjectPtr<APlayerController> ActivePC;
+	TWeakObjectPtr<UInteractorComponent> ActiveInteractor;
 	TWeakObjectPtr<AActor> PreviousViewTarget;
 
 	FTimerHandle StateTimerHandle;

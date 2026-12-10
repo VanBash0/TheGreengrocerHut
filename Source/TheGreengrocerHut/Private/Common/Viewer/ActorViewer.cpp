@@ -1,12 +1,12 @@
-﻿#include "Common/ActorViewer.h"
+﻿#include "Common/Viewer/ActorViewer.h"
+#include "Common/Viewer/ViewerSlotActor.h"
+#include "Interaction/InteractorComponent.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
-
-#include "Misc/DataValidation.h"
 
 AActorViewer::AActorViewer()
 {
@@ -34,7 +34,14 @@ void AActorViewer::BeginPlay()
 	Super::BeginPlay();
 	
 	Camera->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	
+	for (const auto& S : BindSlots)
+	{
+		if (!IsValid(S.SlotActor)) { continue; }
 		
+		IViewerSlotActor::Execute_SetViewer(S.SlotActor, this);
+	}
+	
 	MakeRuntimeSlots();
 }
 
@@ -61,6 +68,12 @@ void AActorViewer::Tick(float DeltaSeconds)
 	UpdateLight(DeltaSeconds, bLightOn);
 
 	if (NeedStopTick()) { SetActorTickEnabled(false); }
+	
+	if (bPendingExit && CurrentState == EViewerState::Active && CanExit())
+	{
+		bPendingExit = false;
+		RequestExit();
+	}
 }
 
 void AActorViewer::SetFocusedIndex(int32 NewIndex)
@@ -71,6 +84,151 @@ void AActorViewer::SetFocusedIndex(int32 NewIndex)
 	FocusedIndex = NewIndex;
 
 	OnSlotChanged.Broadcast(Previous, GetFocusedActor(), FocusedIndex);
+}
+
+bool AActorViewer::TryEnter(int32 StartIndex)
+{
+	if (!CanEnter() || !BindSlots.IsValidIndex(StartIndex)) { return false; }
+
+	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	if (!PC) { return false; }
+
+	SetFocusedIndex(StartIndex);
+	SnapCameraToFocus();
+
+	ActivePC = PC;
+	PreviousViewTarget = PC->GetViewTarget();
+
+	bPendingExit = false;
+	bSwitchArmed = false;
+	ParallaxInput = ParallaxCurrent = FVector2D::ZeroVector;
+	InitLightAtFocus();
+
+	CurrentState = EViewerState::Entering;
+	
+	BeginEnter();
+	NotifySlotsEnter();
+	OnStartEntering(); 
+	
+	SetActorTickEnabled(true);
+	PC->SetViewTargetWithBlend(this, EnterBlendTime);
+
+	if (EnterBlendTime > KINDA_SMALL_NUMBER)
+	{
+		GetWorldTimerManager().SetTimer(StateTimerHandle, this, &AActorViewer::FinishEnter, EnterBlendTime, false);
+	}
+	else
+	{
+		FinishEnter();	
+	}
+
+	return true;
+}
+
+void AActorViewer::RequestExit()
+{
+	if (CurrentState == EViewerState::Entering)
+	{
+		bPendingExit = true;
+		return;
+	}
+	
+	if (!CanExit())
+	{
+		if (CurrentState == EViewerState::Active) { bPendingExit = true; }
+		return;
+	}
+	
+	BeginExit();
+	
+	CurrentState = EViewerState::Exiting;
+	OnStartExiting();
+	
+	if (APlayerController* PC = ActivePC.Get())
+	{
+		AActor* Target = PreviousViewTarget.Get();
+		if (!Target) { Target = PC->GetPawn(); }
+		PC->SetViewTargetWithBlend(Target, ExitBlendTime);
+	}
+
+	if (ExitBlendTime > KINDA_SMALL_NUMBER)
+	{
+		GetWorldTimerManager().SetTimer(StateTimerHandle, this, &AActorViewer::FinishExit, ExitBlendTime, false);
+	}
+	else
+	{
+		FinishExit();
+	}
+}
+
+void AActorViewer::BeginEnter()
+{
+	if (!ActivePC.IsValid()) { return; }
+	
+	ActiveInteractor = ActivePC->GetPawn() ? ActivePC->GetPawn()->FindComponentByClass<UInteractorComponent>() : nullptr;
+	if (!ActiveInteractor.IsValid()) { return; }
+	
+	ActiveInteractor->OnAction.AddUniqueDynamic(this, &AActorViewer::HandlePlayerAction);
+}
+
+void AActorViewer::BeginExit()
+{
+	if (!ActiveInteractor.IsValid()) { return; }
+	
+	ActiveInteractor->OnAction.RemoveDynamic(this, &AActorViewer::HandlePlayerAction);
+}
+
+void AActorViewer::NotifySlotsEnter()
+{
+	AActor* Slot = GetFocusedActor();
+	if (!IsValid(Slot)) { return; }
+	
+	IViewerSlotActor::Execute_OnViewerEnter(Slot);
+}
+
+void AActorViewer::NotifySlotsExit()
+{
+	for (const auto& Slot : BindSlots)
+	{
+		if (!IsValid(Slot.SlotActor)) { continue; }
+		
+		IViewerSlotActor::Execute_OnViewerExit(Slot.SlotActor);
+	}
+}
+
+void AActorViewer::FinishEnter()
+{
+	if (CurrentState != EViewerState::Entering) { return; }
+
+	CurrentState = EViewerState::Active;
+
+	if (bPendingExit)
+	{
+		bPendingExit = false;
+		RequestExit();
+	}
+}
+
+void AActorViewer::FinishExit()
+{
+	if (CurrentState != EViewerState::Exiting) { return; }
+
+	CurrentState = EViewerState::Inactive;
+
+	NotifySlotsExit();
+	OnFinishExiting();
+
+	ActivePC.Reset();
+	PreviousViewTarget.Reset();
+	ActiveInteractor.Reset();
+}
+
+void AActorViewer::HandlePlayerAction(FInteractContext& Context)
+{
+	if (Context.Action == EInteractAction::Secondary)
+	{
+		RequestExit();
+	}
 }
 
 void AActorViewer::SnapCameraToFocus()
@@ -228,7 +386,9 @@ void AActorViewer::UpdateLight(float DeltaTime, bool bOn)
 
 bool AActorViewer::GetActorScreenRect(const int32 SlotIndex, APlayerController* PC, FBox2D& OutRect) const
 {
-	const UBoxComponent* Box = ExtractBoxComponent(SlotIndex);
+	if (!BindSlots.IsValidIndex(SlotIndex) || !IsValid(BindSlots[SlotIndex].SlotActor)) { return false; }
+	
+	const UBoxComponent* Box = IViewerSlotActor::Execute_ViewZone(BindSlots[SlotIndex].SlotActor);
 	if (!Box) { return false; }
 
 	const FTransform BoxTransform = Box->GetComponentTransform();
@@ -267,7 +427,9 @@ const AActor* AActorViewer::FindActorAtWorldPoint(const FVector& Point) const
 {
 	for (int32 i = 0; i < BindSlots.Num(); i++)
 	{
-		const UBoxComponent* Box = ExtractBoxComponent(i);
+		if (!IsValid(BindSlots[i].SlotActor)) { continue; }
+		
+		const UBoxComponent* Box = IViewerSlotActor::Execute_ViewZone(BindSlots[i].SlotActor);
 		if (!Box) { continue; }
 		
 		const FVector Local = Box->GetComponentTransform().InverseTransformPosition(Point);
@@ -275,7 +437,7 @@ const AActor* AActorViewer::FindActorAtWorldPoint(const FVector& Point) const
 
 		if (FMath::Abs(Local.X) <= Extent.X && FMath::Abs(Local.Y) <= Extent.Y && FMath::Abs(Local.Z) <= Extent.Z)
 		{
-			return BindSlots[i].Actor;
+			return BindSlots[i].SlotActor;
 		}
 	}
 
@@ -287,13 +449,6 @@ bool AActorViewer::NeedStopTick() const
 	return CurrentState == EViewerState::Inactive && LightIntensity <= 0.0f && ParallaxCurrent.IsNearlyZero(0.001);
 }
 
-const UBoxComponent* AActorViewer::ExtractBoxComponent(const int32 SlotIndex) const
-{
-	if (!BindSlots.IsValidIndex(SlotIndex) || !IsValid(BindSlots[SlotIndex].Actor)) { return nullptr; }
-	
-	return BindSlots[SlotIndex].Actor->GetComponentByClass<UBoxComponent>();
-}
-
 #if WITH_EDITOR
 EDataValidationResult AActorViewer::IsDataValid(FDataValidationContext& Context) const
 {
@@ -301,10 +456,22 @@ EDataValidationResult AActorViewer::IsDataValid(FDataValidationContext& Context)
 
 	for (int32 i = 0; i < BindSlots.Num(); ++i)
 	{
-		if (!IsValid(BindSlots[i].Actor))
+		const AActor* Actor = BindSlots[i].SlotActor;
+
+		if (!IsValid(Actor))
 		{
-			Context.AddError(FText::Format(NSLOCTEXT("ActorViewer", "InvalidBindSlot", "Bind slot {0} has no Invalid ref"), FText::AsNumber(i)));
-			
+			Context.AddError(FText::Format(
+				NSLOCTEXT("ActorViewer", "MissingSlotActor", "Bind slot {0} has no valid SlotActor"), FText::AsNumber(i)));
+
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		if (!Actor->Implements<UViewerSlotActor>())
+		{
+			Context.AddError(FText::Format(
+				NSLOCTEXT("ActorViewer", "InvalidBindSlot", "Bind slot {0}: Actor does not implement IViewerSlotActor"), FText::AsNumber(i)));
+
 			Result = EDataValidationResult::Invalid;
 		}
 	}

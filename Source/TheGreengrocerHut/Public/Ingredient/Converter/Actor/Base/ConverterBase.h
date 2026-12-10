@@ -4,6 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "Interaction/Interfaces/Interactable.h"
 #include "Common/AttachTween.h"
+#include "Common/Viewer/ActorViewer.h"
+#include "Common/Viewer/ViewerSlotActor.h"
+#include "Ingredient/Converter/ConverterViewer.h"
 #include "ConverterBase.generated.h"
 
 class UInteractableComponent;
@@ -26,7 +29,7 @@ enum class EConverterState : uint8
 };
 
 UCLASS(Abstract)
-class THEGREENGROCERHUT_API AConverterBase : public AActor, public IInteractable
+class THEGREENGROCERHUT_API AConverterBase : public AActor, public IInteractable, public IViewerSlotActor
 {
 	GENERATED_BODY()
 
@@ -73,6 +76,13 @@ public:
 	virtual void Interact_Implementation(const FInteractContext& Context) override;
 	virtual FText GetPrompt_Implementation(const FInteractContext& Context) const override;
 
+public:
+	virtual AActor* GetActor_Implementation() override { return this; }
+	virtual const UBoxComponent* ViewZone_Implementation() const override { return ViewAreaCollision; }
+	virtual void SetViewer_Implementation(AActorViewer* Viewer) override {  OwnerViewer = Cast<AConverterViewer>(Viewer); }
+	virtual void OnViewerEnter_Implementation() override { OnEnterConverter(); }
+	virtual void OnViewerExit_Implementation() override { OnExitConverter(); }
+	
 protected:
 	UFUNCTION(BlueprintNativeEvent, Category = "Base")
 	void OnIngredientAttached();
