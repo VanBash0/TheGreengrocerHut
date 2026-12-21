@@ -76,12 +76,18 @@ void ANewspaperRoll::Tick(float DeltaSeconds)
 	
 	if (bInNewspaper)
 	{
-		
+		TickCloseAnimation(DeltaSeconds);
 	}
 	else
 	{
 		TickOpenAnimation(DeltaSeconds);
 	}
+}
+
+void ANewspaperRoll::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorld()->GetTimerManager().ClearTimer(DestroyTimer);
+	Super::EndPlay(EndPlayReason);
 }
 
 bool ANewspaperRoll::CanInteract_Implementation(const FInteractContext& Context) const
@@ -186,7 +192,11 @@ void ANewspaperRoll::TickOpenAnimation(float DeltaTime)
 	
 	if (Elapsed > OpenMarkAnimDelay)
 	{
-		if (!bMarkVisibly) { ExitMark->SetVisibility(true); }
+		if (!bMarkVisibly)
+		{
+			bMarkVisibly = true;
+			ExitMark->SetVisibility(true);
+		}
 		
 		const float MarkAlpha = (Elapsed - OpenMarkAnimDelay) / (OpenDuration - OpenMarkAnimDelay);
 	
@@ -206,12 +216,102 @@ void ANewspaperRoll::FinishOpenAnimation()
 	bInNewspaper = true;
 }
 
-// void ANewspaperRoll::OnNewspaperClosed()
-// {
-// 	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
-// 	if (!IsValid(Loop)) { return; }
-// 	
-// 	Loop->SetNewState(EGameState::SpawnClient);
-// 	
-// 	GetWorld()->DestroyActor(this);
-// }
+void ANewspaperRoll::StartCloseAnimation()
+{
+	if (!bInNewspaper || bIsAnimating) { return; }
+
+	CloseStartTime = GetWorld()->GetTimeSeconds();
+	bIsAnimating = true;
+	bCloseBroadcasted = false;
+	bCloseFallStarted = false;
+	
+	ExitMark->SetRelativeScale3D(FVector::OneVector);
+	ExitMark->SetVisibility(true);
+	bMarkVisibly = true;
+
+	SetActorTickEnabled(true);
+}
+
+void ANewspaperRoll::TickCloseAnimation(float DeltaTime)
+{
+	const float Elapsed = GetWorld()->GetTimeSeconds() - CloseStartTime;
+	
+	if (CloseMarkDuration > 0.0f && Elapsed < CloseMarkDuration)
+	{
+		const float MarkAlpha = FMath::Clamp(Elapsed / CloseMarkDuration, 0.f, 1.f);
+		const float MarkScale = 1.f - MarkAlpha;
+		ExitMark->SetRelativeScale3D(FVector(MarkScale));
+	}
+	else if (bMarkVisibly)
+	{
+		bMarkVisibly = false;
+		ExitMark->SetVisibility(false);
+	}
+	
+	if (CloseMoveDuration > 0.0f && Elapsed < CloseMoveDuration)
+	{
+		const float MoveAlpha = FMath::Clamp(Elapsed / CloseMoveDuration, 0.f, 1.f);
+		
+		FTransform NewTransform;
+		NewTransform.Blend(OpenTargetTransform, CloseTargetTransform, MoveAlpha);
+		RootComponent->SetRelativeTransform(NewTransform);	
+	}
+	
+	if (!bCloseBroadcasted && Elapsed >= CloseMeshAnimDelay)
+	{
+		bCloseBroadcasted = true;
+		OnNewspaperClose.Broadcast();
+	}
+	
+	if (Elapsed >= CloseFallDelay)
+	{
+		if (!bCloseFallStarted)
+		{
+			bCloseFallStarted = true;
+			FallStartZ = GetActorLocation().Z;
+
+			RootComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		}
+
+		const float FallSpan  = FMath::Max(CloseDuration - CloseFallDelay, KINDA_SMALL_NUMBER);
+		const float FallAlpha = FMath::Clamp((Elapsed - CloseFallDelay) / FallSpan, 0.f, 1.f);
+
+		FVector Loc = GetActorLocation();
+		Loc.Z = FMath::Lerp(FallStartZ, FallStartZ - CloseFallDistance, FallAlpha);
+		SetActorLocation(Loc, false, nullptr, ETeleportType::None);
+	}
+	
+	if (Elapsed >= CloseDuration) { FinishCloseAnimation(); }
+}
+
+void ANewspaperRoll::FinishCloseAnimation()
+{
+    if (!bIsAnimating || !bInNewspaper) { return; }
+
+    SetActorTickEnabled(false);
+
+    bIsAnimating = false;
+
+    OnCloseFinish();
+}
+
+void ANewspaperRoll::OnCloseFinish_Implementation()
+{
+	UGameLoop* Loop = GetWorld()->GetSubsystem<UGameLoop>();
+	if (!IsValid(Loop)) { return; }
+	
+	Loop->SetNewState(EGameState::SpawnClient);
+	
+	FTimerHandle TimerHandle;
+	GetWorld()->GetTimerManager().SetTimer(
+	DestroyTimer,
+	FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (IsValid(this))
+		{
+			GetWorld()->DestroyActor(this);
+		}
+	}),
+	3.0f,
+	false);
+}

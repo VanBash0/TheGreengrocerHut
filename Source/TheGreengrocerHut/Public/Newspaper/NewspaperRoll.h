@@ -25,6 +25,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:
 	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
@@ -35,6 +36,10 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Event")
 	void OnOpenStart();
 	
+	UFUNCTION(BlueprintNativeEvent, Category = "Event")
+	void OnCloseFinish();
+	void OnCloseFinish_Implementation();
+	
 protected:
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void DetectWallAndSetLocation();
@@ -42,6 +47,11 @@ protected:
 	void StartOpenAnimation();
 	void TickOpenAnimation(float DeltaTime);
 	void FinishOpenAnimation();
+	
+	UFUNCTION(BlueprintCallable)
+	void StartCloseAnimation();
+    void TickCloseAnimation(float DeltaTime);
+    void FinishCloseAnimation();
 	
 public:
 	UPROPERTY(BlueprintCallable, BlueprintAssignable, Category = "Event") FOnNewspaperOpen_Anim OnNewspaperOpen;
@@ -87,6 +97,28 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Open")
 	FTransform OpenTargetTransform = FTransform(FRotator(0.f, 90.f, 90.f), FVector(200.f, 0.f, 50.f), FVector(1.f, 1.f, 1.f));
 	
+public:
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	float CloseDuration = 1.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	float CloseMarkDuration = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	float CloseMoveDuration = 0.5f;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	float CloseMeshAnimDelay = 0.5f; 
+
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	float CloseFallDelay = 0.9f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	float CloseFallDistance = 200.f;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Close")
+	FTransform CloseTargetTransform = FTransform(FRotator(0.f, 90.f, 90.f), FVector(200.f, 0.f, 50.f), FVector(1.f, 1.f, 1.f));
+	
 protected:
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = "Runtime|Widget")
 	TObjectPtr<UMaterialInstanceDynamic> MID_Newspaper;
@@ -105,4 +137,11 @@ private:
 	float OpenStartTime = 0.f;
 	bool bOpenBroadcasted = false;
 	bool bMarkVisibly = false;
+	
+	float CloseStartTime = 0.f;
+	float FallStartZ = 0.f;
+	bool  bCloseFallStarted = false;
+	bool  bCloseBroadcasted = false;
+	
+	UPROPERTY() FTimerHandle DestroyTimer;
 };
