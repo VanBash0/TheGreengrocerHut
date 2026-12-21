@@ -18,7 +18,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool NeedStopTick() const override;
-
+	virtual float GetParallaxScale() const override;
 	virtual bool CanExit() const override;
 	
 protected:

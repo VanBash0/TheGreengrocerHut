@@ -60,6 +60,8 @@ public:
 
 	virtual bool NeedStopTick() const;
 	
+	virtual float GetParallaxScale() const { return 1.f; }
+	
 public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enter")
 	void OnStartEntering();
@@ -192,6 +194,7 @@ protected:
 	FVector RigLocation = FVector::ZeroVector;
 	FQuat RigRotation = FQuat::Identity;
 
+	float ParallaxScaleCurrent = 1.f;
 	FVector2D ParallaxInput = FVector2D::ZeroVector;
 	FVector2D ParallaxCurrent = FVector2D::ZeroVector;
 

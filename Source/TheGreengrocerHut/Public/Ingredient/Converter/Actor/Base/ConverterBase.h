@@ -35,11 +35,17 @@ class THEGREENGROCERHUT_API AConverterBase : public AActor, public IInteractable
 
 public:
 	AConverterBase();
+	
 	virtual void Tick(float DeltaTime) override;
+	
+protected:
+	void BeginProcess() { if (CurrentState == EConverterState::Ready) { CurrentState = EConverterState::Process; } }
+	virtual bool NeedTick() const { return false; }
 	
 public:
 	virtual const UConverterBaseData* GetConverterData() const PURE_VIRTUAL(AConverterBase::GetConverterData, return nullptr;);
-
+	virtual float GetParallaxScale() const { return 1.f; }
+	
 	const AIngredientActor* GetHeldIngredient() const { return HeldIngredient.Get(); }
 	EConverterState GetState() const { return CurrentState; }
 	bool HasIngredient() const { return HeldIngredient.IsValid(); }
@@ -51,11 +57,11 @@ public:
 public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Base")
 	void OnEnterConverter();
-	void OnEnterConverter_Implementation();
-
+	virtual void OnEnterConverter_Implementation();
+	
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Base")
 	void OnExitConverter();
-	void OnExitConverter_Implementation();
+	virtual void OnExitConverter_Implementation();
 	
 	void EnterByIngredient(AIngredientActor* Ingredient);
 	AIngredientActor* TakeIngredient();

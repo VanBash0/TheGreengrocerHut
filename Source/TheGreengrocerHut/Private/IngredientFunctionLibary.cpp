@@ -517,9 +517,10 @@ void UIngredientFunctionLibary::GetDefaultIngredients(const UObject* WorldContex
     for (const UConverterBaseData* converter : converters)
     {
         if (!converter) continue;
-        for (const FConverterRecipe& recipe : converter->RecipeArray) {
+        converter->ForEachRecipe([&](const FConverterRecipe& recipe)
+        {
             ToNames.Add(recipe.To.RowName);
-        }
+        });
     }
 
     DefaultIngredients.Empty();
@@ -1047,10 +1048,10 @@ void UIngredientFunctionLibary::GetIngredientRawVariants(const UObject* WorldCon
     for (const UConverterBaseData* converter : converters)
     {
         if (!converter) continue;
-        for (const FConverterRecipe& recipe : converter->RecipeArray)
+        converter->ForEachRecipe([&](const FConverterRecipe& recipe)
         {
             recipeMap.Add(recipe.To.RowName, recipe.From.RowName);
-        }
+        });
     }
 
     TSet<FName> resultSet;

@@ -26,6 +26,12 @@ bool AConverterViewer::NeedStopTick() const
 	return Super::NeedStopTick() && !CarryTween.IsActive();
 }
 
+float AConverterViewer::GetParallaxScale() const
+{
+	const AConverterBase* C = GetFocusedConverter();
+	return C ? C->GetParallaxScale() : 1.f;
+}
+
 void AConverterViewer::Tick(float DeltaTime)
 {
 	if (CarryTween.IsActive()) { CarryTween.Tick(DeltaTime); }	

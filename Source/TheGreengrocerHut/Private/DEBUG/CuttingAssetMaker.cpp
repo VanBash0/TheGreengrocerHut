@@ -56,17 +56,18 @@ static void GenerateCutSections(const TArray<FString>& Args)
     };
 
     AddSec("Idle", 0);
-    for (int32 i = 0; i < K; ++i)
+    for (int32 i = 1; i <= K; ++i)
     {
-        AddSec(*FString::Printf(TEXT("Cut_%d"),  i), Lead + i * Period);
-        AddSec(*FString::Printf(TEXT("Hold_%d"), i), Lead + i * Period + F);
+        const int32 Start = Lead + (i - 1) * Period;
+        AddSec(*FString::Printf(TEXT("Cut_%02d"),  i), Start);
+        AddSec(*FString::Printf(TEXT("Hold_%02d"), i), Start + F);
     }
 
     SetNext("Idle", "Idle");
-    for (int32 i = 0; i < K; ++i)
+    for (int32 i = 1; i <= K; ++i)
     {
-        const FName Cut  = *FString::Printf(TEXT("Cut_%d"),  i);
-        const FName Hold = *FString::Printf(TEXT("Hold_%d"), i);
+        const FName Cut  = *FString::Printf(TEXT("Cut_%02d"),  i);
+        const FName Hold = *FString::Printf(TEXT("Hold_%02d"), i);
         SetNext(Cut, Hold);
         SetNext(Hold, Hold);
     }

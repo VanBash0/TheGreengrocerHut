@@ -335,7 +335,11 @@ void AActorViewer::UpdateParallax(float DeltaTime)
 {
 	ParallaxCurrent = FMath::Vector2DInterpTo(ParallaxCurrent, ParallaxInput, DeltaTime, ParallaxInterpSpeed);
 
-	const FVector2D P(ParallaxCurrent.X * ParallaxSign.X, ParallaxCurrent.Y * ParallaxSign.Y);
+	ParallaxScaleCurrent = FMath::FInterpTo(ParallaxScaleCurrent, GetParallaxScale(), DeltaTime, ParallaxInterpSpeed);
+
+	ParallaxCurrent = FMath::Vector2DInterpTo(ParallaxCurrent, ParallaxInput, DeltaTime, ParallaxInterpSpeed);
+	const FVector2D P(ParallaxCurrent.X * ParallaxSign.X * ParallaxScaleCurrent,
+					  ParallaxCurrent.Y * ParallaxSign.Y * ParallaxScaleCurrent);
 
 	Camera->SetRelativeLocationAndRotation(
 		FVector(0.0, P.X * ParallaxAmplitude.X, -P.Y * ParallaxAmplitude.Y),

@@ -172,13 +172,14 @@ void ClientsGenerator::UpdateSymptomPool()
     TMap<FName, FName> recipeMap;
     for (const UConverterBaseData* converter : converters)
     {
-        if (!converter) continue;
-        for (const FConverterRecipe& recipe : converter->RecipeArray)
+        if (!converter) { continue; }
+        
+        converter->ForEachRecipe([&](const FConverterRecipe& recipe)
         {
             recipeMap.Add(recipe.To.RowName, recipe.From.RowName);
             candidateIngredientNames.AddUnique(recipe.From.RowName);
             candidateIngredientNames.AddUnique(recipe.To.RowName);
-        }
+        });
     }
 
     TArray<FName> baseIngredients;

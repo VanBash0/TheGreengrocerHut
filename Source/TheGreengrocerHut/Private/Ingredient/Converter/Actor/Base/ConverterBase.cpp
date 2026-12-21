@@ -33,7 +33,7 @@ void AConverterBase::Tick(float DeltaTime)
 
 	if (!AttachTween.IsActive())
 	{
-		SetActorTickEnabled(false);
+		if (!NeedTick()) { SetActorTickEnabled(false); }
 		return;
 	}
 
@@ -163,7 +163,7 @@ void AConverterBase::RegisterAction(int32 Amount)
 	
 	if (const UConverterBaseData* Data = GetConverterData())
 	{
-		UGameplayStatics::PlaySound2D(this, Data->ActionSuccessSound);
+		UGameplayStatics::SpawnSoundAtLocation(this, Data->ActionSuccessSound, IngredientRoot->GetComponentLocation());
 	}
 	
 	OnProgress.Broadcast(GetProgress());
@@ -175,7 +175,7 @@ void AConverterBase::RegisterMiss()
 {
 	if (const UConverterBaseData* Data = GetConverterData())
 	{
-		UGameplayStatics::PlaySound2D(this, Data->ActionFailSound);
+		UGameplayStatics::SpawnSoundAtLocation(this, Data->ActionFailSound, IngredientRoot->GetComponentLocation());
 	}
 }
 
@@ -188,17 +188,11 @@ void AConverterBase::FinishRecipe()
 		ConvertIngredient(Ing, ResultRow);
 	}
 
-	if (const UConverterBaseData* Data = GetConverterData())
-	{
-		UGameplayStatics::PlaySound2D(this, Data->FinishedSound);
-	}
-
 	OnFinished.Broadcast(ResultRow);
 }
 
 void AConverterBase::ConvertIngredient(AIngredientActor* Old, FName ResultRowName)
 {
-	//TODO Spawn Any VFX TO HIDE
 	Old->InitializeByRowName(ResultRowName);
 }
 

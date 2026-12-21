@@ -18,22 +18,24 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Station")
     TObjectPtr<UTexture2D> Icon;
-
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Station")
-    TArray<FConverterRecipe> RecipeArray;
     
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Audio")
     TObjectPtr<USoundBase> ActionSuccessSound;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Audio")
     TObjectPtr<USoundBase> ActionFailSound;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Audio")
-    TObjectPtr<USoundBase> FinishedSound;
-
+    
+public:
     UFUNCTION(BlueprintPure)
-    bool ContainsRecipe(FName IngredientRowName) const;
-
+    bool ContainsRecipe(FName FromRow) const { return FindRecipe(FromRow) != nullptr; }
+    
     UFUNCTION(BlueprintPure)
-    const FConverterRecipe& GetRecipe(FName IngredientRowName) const;
+    const FConverterRecipe& GetRecipe(FName FromRow) const;
+
+    void ForEachRecipe(TFunctionRef<void(const FConverterRecipe&)> Fn) const;
+    
+protected:
+    virtual const FConverterRecipe* FindRecipe(FName FromRow) const PURE_VIRTUAL(UConverterBaseData::FindRecipe, return nullptr;);
+    
+    virtual void GetAllRecipes(TArray<const FConverterRecipe*>& Out) const PURE_VIRTUAL(UConverterBaseData::GetAllRecipes, );
 };
