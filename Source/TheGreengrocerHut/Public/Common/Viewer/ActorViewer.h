@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Misc/DataValidation.h"
 #include "ActorViewer.generated.h"
 
 class IViewerSlotActor;
@@ -200,4 +199,18 @@ protected:
 
 	FVector LightTarget = FVector::ZeroVector;
 	float LightIntensity = 0.0f;
+	
+public:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Settings|Bind|Editor", meta = (ClampMin = "0"))
+	int32 CaptureSlotIndex = 0;
+#endif
+
+#if WITH_EDITOR
+	UFUNCTION(CallInEditor, Category = "Settings|Bind|Editor")
+	void CaptureViewFromEditorCamera();
+
+	UFUNCTION(CallInEditor, Category = "Settings|Bind|Editor")
+	void PreviewSlotInEditorCamera();
+#endif
 };

@@ -15,9 +15,11 @@ public class TheGreengrocerHut : ModuleRules
         PublicDependencyModuleNames.AddRange(new string[]
 		{ "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "StructUtils",
 			"SubstanceCore", "DeveloperSettings", "UMG", "GameplayTags",
-            "Paper2D", "DlgSystem", "Slate", "SlateCore"});
+            "Paper2D", "DlgSystem", "Slate", "SlateCore", "Niagara"});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "Blutility" });
+		
+		if (Target.bBuildEditor) { PrivateDependencyModuleNames.Add("UnrealEd"); }
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

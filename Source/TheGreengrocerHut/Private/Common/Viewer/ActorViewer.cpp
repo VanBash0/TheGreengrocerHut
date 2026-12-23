@@ -7,6 +7,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/DataValidation.h"
 
 AActorViewer::AActorViewer()
 {
@@ -481,5 +482,58 @@ EDataValidationResult AActorViewer::IsDataValid(FDataValidationContext& Context)
 	}
 
 	return Result;
+}
+#endif
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "EditorViewportClient.h"
+#include "LevelEditorViewport.h"
+
+static FLevelEditorViewportClient* GetActiveLevelViewport()
+{
+	if (!GEditor) { return nullptr; }
+	FViewport* Active = GEditor->GetActiveViewport();
+	for (FLevelEditorViewportClient* C : GEditor->GetLevelViewportClients())
+	{
+		if (C && C->Viewport == Active) { return C; }
+	}
+	for (FLevelEditorViewportClient* C : GEditor->GetLevelViewportClients())
+	{
+		if (C && C->IsPerspective()) { return C; }
+	}
+	return nullptr;
+}
+
+void AActorViewer::CaptureViewFromEditorCamera()
+{
+	if (!BindSlots.IsValidIndex(CaptureSlotIndex))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CaptureSlotIndex %d is out of range"), CaptureSlotIndex);
+		return;
+	}
+
+	FLevelEditorViewportClient* VC = GetActiveLevelViewport();
+	if (!VC) { return; }
+
+	const FTransform World(VC->GetViewRotation().Quaternion(), VC->GetViewLocation());
+
+	Modify();
+	BindSlots[CaptureSlotIndex].ViewTransform = World.GetRelativeTransform(GetRootComponent()->GetComponentTransform());
+
+	MarkPackageDirty();
+}
+
+void AActorViewer::PreviewSlotInEditorCamera()
+{
+	if (!BindSlots.IsValidIndex(CaptureSlotIndex)) { return; }
+
+	FLevelEditorViewportClient* VC = GetActiveLevelViewport();
+	if (!VC) { return; }
+
+	const FTransform World = BindSlots[CaptureSlotIndex].ViewTransform * GetRootComponent()->GetComponentTransform();
+	VC->SetViewLocation(World.GetLocation());
+	VC->SetViewRotation(World.Rotator());
+	VC->Invalidate();
 }
 #endif

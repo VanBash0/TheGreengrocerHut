@@ -506,7 +506,27 @@ void UIngredientFunctionLibary::GetBasePotionBySumptomCount(const UObject* World
     }
 
     Potion = GameSettings->BasePotionsMap[key].RowName;
-}   
+}
+
+bool UIngredientFunctionLibary::IsBasePotion(const UObject* WorldContextObject, const FIngredient& Data)
+{
+    bool bFound = false;
+    FName IngredientName = GetRowNameByIngredient(WorldContextObject, Data, bFound);
+    if (!bFound) { return false; }
+    
+    const UGameProjectSettings* projectSettings = GetDefault<UGameProjectSettings>();
+    const auto& BasePotionsMap = projectSettings->GameSettingsAsset->BasePotionsMap;
+    const auto& PoisonBase = projectSettings->GameSettingsAsset->PoisonBase;
+    
+    if (PoisonBase.RowName == IngredientName) { return true; }
+    
+    for (const auto& base : BasePotionsMap) 
+    {
+        if (base.Value.RowName == IngredientName) { return true; }
+    }
+
+    return false;
+}
 
 void UIngredientFunctionLibary::GetDefaultIngredients(const UObject* WorldContextObject, const TArray<FName>& Ingredients, TArray<FName>& DefaultIngredients)
 {

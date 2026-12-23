@@ -222,6 +222,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Ingredient", meta = (WorldContext = "WorldContextObject"))
     static void GetBasePotionBySumptomCount(const UObject* WorldContextObject, const UGameSettings* GameSettings, const int& ClientSymptomCount, FName& Potion);
 
+    UFUNCTION(BlueprintCallable, Category = "Potion", meta = (WorldContext = "WorldContextObject"))
+    static bool IsBasePotion(const UObject* WorldContextObject, const FIngredient& Data);
+    
     // ============================================================
     // КОНВЕРТЕРЫ / РЕЦЕПТЫ — без хэша
     // ============================================================
