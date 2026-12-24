@@ -71,6 +71,8 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Exit")
 	void OnFinishExiting();
 	
+	UInteractorComponent* GetCurrentInteractor() const { return ActiveInteractor.IsValid() ? ActiveInteractor.Get() : nullptr; }
+	
 protected:
 	virtual void BeginEnter();
 	virtual void BeginExit();

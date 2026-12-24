@@ -1,10 +1,10 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Common/Viewer/ActorViewer.h"
 #include "CauldronViewer.generated.h"
+
+class ACauldron;
 
 UCLASS(BlueprintType)
 class THEGREENGROCERHUT_API ACauldronViewer : public AActorViewer
@@ -12,5 +12,9 @@ class THEGREENGROCERHUT_API ACauldronViewer : public AActorViewer
 	GENERATED_BODY()
 
 protected:
-	virtual void MakeRuntimeSlots() override {};
+	virtual void MakeRuntimeSlots() override;
+	virtual float GetParallaxScale() const override;
+	
+private:
+	TWeakObjectPtr<ACauldron> CurrentCauldron;
 };

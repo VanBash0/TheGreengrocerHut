@@ -14,6 +14,7 @@ class UAudioComponent;
 class UBoxComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnIngredientAdded, FName, IngredientName);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnStirTurn, bool, bClockwise, float, Accuracy);
 
 UCLASS(BlueprintType)
 class THEGREENGROCERHUT_API ACauldron : public AActor, public IInteractable, public IViewerSlotActor
@@ -32,9 +33,8 @@ public:
 	void OnIngredientAdded(AIngredientActor* Ingredient);
 	void OnIngredientAdded_Implementation(AIngredientActor* Ingredient);
 	
-	UFUNCTION(BlueprintNativeEvent, Category = "Action")
+	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
 	void OnBoilingOn();
-	void OnBoilingOn_Implementation() { bBoiling = true; }
 	
 public:
 	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
@@ -45,8 +45,9 @@ public:
 	virtual AActor* GetActor_Implementation() override { return this; }
 	virtual const UBoxComponent* ViewZone_Implementation() const override { return ViewAreaCollision; }
 	virtual void SetViewer_Implementation(AActorViewer* Viewer) override {  OwnerViewer = Cast<ACauldronViewer>(Viewer); }
-	virtual void OnViewerEnter_Implementation() override { /*OnEnter();*/ }
-	virtual void OnViewerExit_Implementation() override { /*OnExit();*/ }
+	virtual void OnViewerEnter_Implementation() override;
+	virtual void OnViewerExit_Implementation() override;
+	float GetParallaxScale() const { return CurrentViewState == ViewState::None ? 1.0f : ProcessParallaxScale; }
 	
 private:
 	void ResetCauldron();
@@ -59,38 +60,40 @@ private:
 	
 	void TakingTick(float DeltaTime);
 	void WaterTick(float DeltaTime);
-	
-private:
-	void AddFloating();
+
 	void FloatingTick(float DeltaTime);
 	
+private:
+	UFUNCTION() virtual void HandlePlayerAction(FInteractContext& Context);
+	
+	void LadleTick(float DeltaTime);
+	float StirTick(float DeltaTime, APlayerController* PC);
+	void StartStir();
+	void ResetTurn();
+	void UpdateTargetColors();
+	bool GetMouseOnStirPlane(APlayerController* PC, FVector& OutOffset) const;
+	bool IsMouseOverLadle(APlayerController* PC) const;
+	void MoveLadle(const FVector& Location, const FQuat& Rotation, float DeltaTime, float Speed);
+
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Event") FOnIngredientAdded OnAdded;
+	UPROPERTY(BlueprintAssignable, Category = "Event") FOnStirTurn OnStirTurn;
 	
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<USceneComponent> Root;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<USceneComponent> Root;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<UStaticMeshComponent> CauldronMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<UStaticMeshComponent> LadleMesh;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<UStaticMeshComponent> CauldronMesh;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<UStaticMeshComponent> LadleMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<USceneComponent> DropPoint;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<class UNiagaraComponent> FloatingComp;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<USceneComponent> DropPoint;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<USceneComponent> StirCenter;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<UStaticMeshComponent> IdealLineMesh;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<class UNiagaraComponent> FloatingComp;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Component") TObjectPtr<UBoxComponent> ViewAreaCollision;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<UAudioComponent> WorkSound;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Component")
-	TObjectPtr<UBoxComponent> ViewAreaCollision;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<UAudioComponent> WorkSound;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component")
-	TObjectPtr<UInteractableComponent> Interactable;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<UInteractableComponent> Interactable;
 	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Ingredient") float HoverHeight = 80.0f;
@@ -112,22 +115,73 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settings|Float") float WaterRadius = 20.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settings|Float") float IdleBob = 1.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settings|Float") float BoilBob = 7.0f;
+	
+public:
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Hover") float HoverLadleLift = 6.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Hover") FRotator HoverLadleRotation = FRotator(0.0f, 15.0f, 5.0f);
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Circle") float IdealRadius = 15.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Circle") float MinStirRadius = 6.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Circle") float MaxStirRadius = 22.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Circle") float StirTolerance = 5.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Movement") float StirFollowSpeed = 10.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Movement") float MaxAngularSpeed = 8.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") FRotator StirRotation = FRotator::ZeroRotator;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float StirBobHeight = 1.5f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float LeanToCenter = -8.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float SpeedTilt = 2.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float WobbleDegrees = 2.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Mouse") float MouseLiftHeight = 4.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Mouse") float MouseTiltDegrees = 10.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Camera") float ProcessParallaxScale = 0.5f;
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Water") float IdleSwirl = 0.2f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Water") float WaterSwirl = 0.4f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Water") float FloatingSwirl = 0.5f;
+	
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Debug") bool bDrawStirDebug = true;
+	
 protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "ConverterViewer")
 	TObjectPtr<ACauldronViewer> OwnerViewer;
 	
 protected:
+	enum class InteractionState { None, TakeIngredient, TakeWater };
+	enum class ViewState { None, Idle, FollowMouse, FinishPotion };
+	
+	InteractionState CurrentInteractionState = InteractionState::None;
+	ViewState CurrentViewState = ViewState::None;
+	
 	bool bAddWater = false; 
+	bool bBoiling = false;
+	
 	int32 TargetMixingCount = 0;
 	int32 CurrentMixingCount = 0;
+	
+	UPROPERTY(BlueprintReadOnly)
 	TArray<FIngredient> Ingredients;
 	
 private:
-	bool bTakingAnimation = false;
-	float TakingProgress = 0.0f;
-	
 	TWeakObjectPtr<AIngredientActor> TakingIngredient;
 	FVector TakeStart;
+	float InteractionProgress = 0.0f;
+	
+private:
+	FVector LadleHomeLocation;
+	FQuat LadleHomeRotation;
+	FLinearColor FirstColorFrom, FirstColorTo, SecondColorFrom, SecondColorTo;
+	float ColorMix = 1.0f;
+	float StirAngle = 0.0f, CurrentStirRadius = 0.0f, StirSpeed = 0.0f, StirPhase = 0.0f;
+	float TurnAngle = 0.0f, AccuracySum = 0.0f, WeightSum = 0.0f;
+	int32 ClockwiseCount = 0, CounterClockwiseCount = 0;
+	float MouseKick = 0.0f;
+	float LastStirMouseY = -1.0f;;
+	float LastStirDir = 1.f;
+	bool bClickInTick = false;
 	
 private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaterMID;
@@ -135,11 +189,8 @@ private:
 	FLinearColor FirstColorDefault;
 	FLinearColor SecondColorDefault;
 	
-	bool bWaterAnimation = false;
-	float WaterProgress = 0.0f;
-	
 private:
-	bool bBoiling = false;
 	float Boil = 0.0f;
+	float SwirlAngle = 0.f;
 	float BobPhase = 0.0f;
 };
