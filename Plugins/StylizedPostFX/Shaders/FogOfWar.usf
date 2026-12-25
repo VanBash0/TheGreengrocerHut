@@ -1,0 +1,81 @@
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/StylizedPostFX/StylizedCommon.ush"
+
+// Туман войны (бывший PPS_FogOfWar). Последний в цепочке — затемняет и штриховку, и контур.
+//   Reveal = RT раскрытия по мировым XY (белое — открыто)
+//   Alpha  = HeightLerp: край раскрытия идёт по пятнам мировой текстуры-маски
+//   Result = lerp(Скрыто, Scene * RevealedBrightness, Alpha)
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D    SceneColorTexture;
+SamplerState SceneColorSampler;
+
+Texture2D    RevealTexture;
+SamplerState RevealSampler;
+uint         RevealChannel;      // 0 — R, 1 — G, 2 — B, 3 — A
+
+Texture2D    EdgeTexture;
+SamplerState EdgeSampler;
+uint         bHasEdgeTexture;
+uint         EdgeChannel;
+float        EdgeTextureSize;    // см на тайл
+
+float2 WorldCenter;
+float  WorldSize;
+float  TransitionScale;          // в материале 1.2
+float  EdgeContrast;
+float  RevealedBrightness;       // в материале FOW_Light = 4
+float3 FogColor;
+float  FogOpacity;
+float  Intensity;
+
+float2 SvPositionToViewportUV(float2 SvPos)
+{
+	return (SvPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+}
+
+float2 ViewportUVToInputUV(float2 ViewportUV)
+{
+	return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+}
+
+float PickChannel(float4 T, uint C)
+{
+	return C == 0 ? T.r : (C == 1 ? T.g : (C == 2 ? T.b : T.a));
+}
+
+void FogOfWarPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ViewportUV = SvPositionToViewportUV(SvPosition.xy);
+	float2 BufferUV   = ViewportUVToBufferUV(ViewportUV);
+	float4 Scene      = SceneColorTexture.SampleLevel(SceneColorSampler, ViewportUVToInputUV(ViewportUV), 0);
+
+	float3 WorldPos = ReadWorldPosition(BufferUV);
+
+	// Мир WorldSize x WorldSize с центром WorldCenter -> UV 0..1
+	float2 RevealUV = (WorldPos.xy - WorldCenter) / WorldSize + 0.5;
+	float  Reveal   = PickChannel(RevealTexture.SampleLevel(RevealSampler, RevealUV, 0), RevealChannel);
+
+	// HeightLerp: Alpha = CheapContrast(saturate(Height + (2 * Transition - 1)), Contrast)
+	float Height = 0.5;
+	if (bHasEdgeTexture != 0)
+	{
+		Height = PickChannel(SampleWorldAligned(EdgeTexture, EdgeSampler, WorldPos, ReadWorldNormal(BufferUV), EdgeTextureSize, 4.0, ReadSceneDepth(BufferUV)), EdgeChannel);
+	}
+	float Transition = Reveal * TransitionScale;
+	float Alpha = saturate(Height + (2.0 * Transition - 1.0));
+	Alpha = saturate(lerp(-EdgeContrast, 1.0 + EdgeContrast, Alpha));
+
+	float3 Revealed = Scene.rgb * RevealedBrightness;
+	float3 Hidden   = lerp(Scene.rgb, FogColor * View.PreExposure, FogOpacity);
+	float3 Result   = lerp(Hidden, Revealed, Alpha);
+
+	OutColor = float4(lerp(Scene.rgb, Result, Intensity), Scene.a);
+}

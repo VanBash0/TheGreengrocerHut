@@ -1,0 +1,101 @@
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
+
+// Перенос Kuwahara из Pass 2 (анизотропный: окно поворачивается вдоль края по Собелю).
+// Исправлено: размер пикселя свой по X и Y, вся работа в одном пространстве цвета.
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D    SceneColorTexture;
+SamplerState SceneColorSampler;
+
+int   RadiusX;
+int   RadiusY;
+uint  bOrientToEdges;
+float Intensity;
+
+float2 SvPositionToViewportUV(float2 SvPos)
+{
+	return (SvPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+}
+
+float3 ReadColor(float2 UV)
+{
+	UV = clamp(UV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
+	return SceneColorTexture.SampleLevel(SceneColorSampler, UV, 0).rgb;
+}
+
+void KuwaharaPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ViewportUV = SvPositionToViewportUV(SvPosition.xy);
+	float2 UV    = (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+	float2 Texel = Input_ExtentInverse;
+	float4 Scene = SceneColorTexture.SampleLevel(SceneColorSampler, UV, 0);
+
+	// 1. Направление края (Собель по яркости)
+	float S = 0.0;
+	float C = 1.0;
+	if (bOrientToEdges != 0)
+	{
+		const float SobelX[9] = { -1, -2, -1, 0, 0, 0, 1, 2, 1 };
+		const float SobelY[9] = { -1, 0, 1, -2, 0, 2, -1, 0, 1 };
+
+		float GX = 0;
+		float GY = 0;
+		int Index = 0;
+		for (int x = -1; x <= 1; x++)
+		{
+			for (int y = -1; y <= 1; y++)
+			{
+				float Lum = dot(ReadColor(UV + float2(x, y) * Texel), float3(0.2126, 0.7152, 0.0722));
+				GX += Lum * SobelX[Index];
+				GY += Lum * SobelY[Index];
+				Index++;
+			}
+		}
+
+		float Angle = abs(GX) > 0.001 ? atan(GY / GX) : 0.0;
+		sincos(Angle, S, C);
+	}
+
+	// 2. Четыре квадранта: берём среднее того, где разброс цвета меньше
+	int RX = max(RadiusX, 1);
+	int RY = max(RadiusY, 1);
+	float2 Offsets[4] = { float2(-RX, -RY), float2(-RX, 0), float2(0, -RY), float2(0, 0) };
+
+	float  N       = (RX + 1) * (RY + 1);
+	float  MinVar  = 1e30;
+	float3 Result  = Scene.rgb;
+
+	for (int i = 0; i < 4; i++)
+	{
+		float3 Mean  = 0;
+		float3 Sigma = 0;
+		for (int j = 0; j <= RX; j++)
+		{
+			for (int k = 0; k <= RY; k++)
+			{
+				float2 P = float2(j, k) + Offsets[i];
+				P = float2(P.x * C - P.y * S, P.x * S + P.y * C);   // поворот в пикселях, потом в UV
+				float3 Col = ReadColor(UV + P * Texel);
+				Mean  += Col;
+				Sigma += Col * Col;
+			}
+		}
+
+		Mean /= N;
+		float Var = dot(abs(Sigma / N - Mean * Mean), 1.0);
+		if (Var < MinVar)
+		{
+			MinVar = Var;
+			Result = Mean;
+		}
+	}
+
+	OutColor = float4(lerp(Scene.rgb, Result, Intensity), Scene.a);
+}

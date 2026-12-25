@@ -1,0 +1,130 @@
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/StylizedPostFX/StylizedCommon.ush"
+
+// Один слой наложения (зерно, холст, разводы, грязь). Каждый слой — отдельный проход.
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D    SceneColorTexture;
+SamplerState SceneColorSampler;
+
+Texture2D    LayerTexture;
+SamplerState LayerSampler;
+
+Texture2D    MotionMaskTexture;   // R — движение на экране, G — движение объектов
+SamplerState MotionMaskSampler;
+uint         bMotionEnabled;
+
+uint   Channel;            // 0 — RGB, 1 — R, 2 — G, 3 — B, 4 — A
+uint   bWorldSpace;
+float  ScreenScale;        // тайлов на высоту экрана
+float  WorldSize;          // см на тайл
+float  WorldContrast;
+float  LayerPower;
+float  LayerContrast;
+float3 Tint;
+uint   BlendMode;          // 0 — Overlay, 1 — Multiply, 2 — Screen, 3 — Value
+float  Opacity;
+uint   bDistanceFade;
+float  FadeMinDist;
+float  FadeMaxDist;
+float  MotionFade;
+
+float2 SvPositionToViewportUV(float2 SvPos)
+{
+	return (SvPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+}
+
+float2 ViewportUVToInputUV(float2 ViewportUV)
+{
+	return (Input_ViewportMin + ViewportUV * Input_ViewportSize) * Input_ExtentInverse;
+}
+
+float3 PickChannel(float4 T)
+{
+	if (Channel == 1) return T.rrr;
+	if (Channel == 2) return T.ggg;
+	if (Channel == 3) return T.bbb;
+	if (Channel == 4) return T.aaa;
+	return T.rgb;
+}
+
+// HDR <-> [0..1): Overlay и Screen определены только для 0..1
+float3 OverlayCompress(float3 C) { return C / (1.0 + C); }
+float3 OverlayExpand(float3 C)   { C = min(C, 0.999); return C / (1.0 - C); }
+
+float3 ApplyBlend(float3 Base, float3 L)
+{
+	if (BlendMode == 1)            // Multiply: 1 — без изменений
+	{
+		return Base * L;
+	}
+	if (BlendMode == 3)            // Value: только яркость, 0.5 — без изменений, оттенок не трогаем
+	{
+		return Base * (2.0 * MaxComponent(L));
+	}
+
+	float3 B = OverlayCompress(Base);
+	float3 R;
+	if (BlendMode == 2)            // Screen: осветляет, 0 — без изменений
+	{
+		R = 1.0 - (1.0 - B) * (1.0 - L);
+	}
+	else                           // Overlay: 0.5 — без изменений, тёмное темнит, светлое светлит
+	{
+		R = lerp(2.0 * B * L, 1.0 - 2.0 * (1.0 - B) * (1.0 - L), step(0.5, B));
+	}
+	return OverlayExpand(R);
+}
+
+void OverlayPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	FStereoPSInput StereoInput,
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ViewportUV = SvPositionToViewportUV(SvPosition.xy);
+	float2 BufferUV   = ViewportUVToBufferUV(ViewportUV);
+	float2 InputUV    = ViewportUVToInputUV(ViewportUV);
+	float4 Scene      = SceneColorTexture.SampleLevel(SceneColorSampler, InputUV, 0);
+
+	float Amount = Opacity;
+
+	if (bDistanceFade != 0)
+	{
+		Amount *= InvLerpSat(FadeMaxDist, FadeMinDist, ReadSceneDepth(BufferUV));
+	}
+
+	// В движении слой гаснет: на экране — по R (всё, что едет), в мире — по G (движущиеся объекты)
+	if (bMotionEnabled != 0 && MotionFade > 0.0)
+	{
+		float2 M = MotionMaskTexture.SampleLevel(MotionMaskSampler, InputUV, 0).rg;
+		Amount *= 1.0 - saturate(MotionFade * (bWorldSpace != 0 ? M.g : M.r));
+	}
+
+	if (Amount <= 0.0)
+	{
+		OutColor = Scene;
+		return;
+	}
+
+	float4 T;
+	if (bWorldSpace != 0)
+	{
+		T = SampleWorldAligned(LayerTexture, LayerSampler, ReadWorldPosition(BufferUV), ReadWorldNormal(BufferUV), WorldSize, WorldContrast, ReadSceneDepth(BufferUV));
+	}
+	else
+	{
+		float Aspect = View.ViewSizeAndInvSize.x * View.ViewSizeAndInvSize.w;
+		T = LayerTexture.SampleLevel(LayerSampler, ViewportUV * float2(Aspect, 1) * ScreenScale, ScreenTextureLod(LayerTexture, ScreenScale));
+	}
+
+	float3 L = pow(max(PickChannel(T), 0.0), LayerPower);
+	L = saturate((L - 0.5) * LayerContrast + 0.5) * Tint;
+
+	// Сцена с pre-exposure, работаем в ней (как видит игрок)
+	float3 Result = ApplyBlend(Scene.rgb, L);
+	OutColor = float4(lerp(Scene.rgb, Result, Amount), Scene.a);
+}
