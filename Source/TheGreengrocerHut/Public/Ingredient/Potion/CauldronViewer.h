@@ -15,6 +15,8 @@ protected:
 	virtual void MakeRuntimeSlots() override;
 	virtual float GetParallaxScale() const override;
 	
+	virtual FTransform GetSlotViewTransform(int32 SlotIndex) const override;
+	
 private:
 	TWeakObjectPtr<ACauldron> CurrentCauldron;
 };

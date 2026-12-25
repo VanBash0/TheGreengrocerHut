@@ -94,11 +94,11 @@ bool AActorViewer::TryEnter(int32 StartIndex)
 	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
 	if (!PC) { return false; }
 
-	SetFocusedIndex(StartIndex);
-	SnapCameraToFocus();
-
 	ActivePC = PC;
 	PreviousViewTarget = PC->GetViewTarget();
+	
+	SetFocusedIndex(StartIndex);
+	SnapCameraToFocus();
 
 	bPendingExit = false;
 	bSwitchArmed = false;
@@ -236,12 +236,17 @@ void AActorViewer::SnapCameraToFocus()
 {
 	if (!BindSlots.IsValidIndex(FocusedIndex)) { return; }
 
-	const FTransform& Pose = BindSlots[FocusedIndex].ViewTransform;
+	const FTransform Pose = GetSlotViewTransform(FocusedIndex);
 
 	RigLocation = Pose.GetLocation();
 	RigRotation = Pose.GetRotation().GetNormalized();
 
 	CameraRoot->SetRelativeLocationAndRotation(RigLocation, RigRotation);
+}
+
+FTransform AActorViewer::GetSlotViewTransform(int32 SlotIndex) const
+{
+	return BindSlots.IsValidIndex(SlotIndex) ? BindSlots[SlotIndex].ViewTransform : FTransform::Identity;
 }
 
 void AActorViewer::UpdateFocusFromCursor(APlayerController* PC)
@@ -324,7 +329,7 @@ void AActorViewer::UpdateCameraRig(float DeltaTime)
 {
 	if (!BindSlots.IsValidIndex(FocusedIndex)) { return; }
 
-	const FTransform& Pose = BindSlots[FocusedIndex].ViewTransform;
+	const FTransform Pose = GetSlotViewTransform(FocusedIndex);
 
 	RigLocation = FMath::VInterpTo(RigLocation, Pose.GetLocation(), DeltaTime, CameraSwitchSpeed);
 	RigRotation = FMath::QInterpTo(RigRotation, Pose.GetRotation().GetNormalized(), DeltaTime, CameraSwitchSpeed);

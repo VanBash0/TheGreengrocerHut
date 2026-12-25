@@ -88,7 +88,9 @@ protected:
 	
 protected:
 	virtual void SetFocusedIndex(int32 NewIndex);
-	void SnapCameraToFocus();
+	virtual void SnapCameraToFocus();
+	
+	virtual FTransform GetSlotViewTransform(int32 SlotIndex) const;
 	
 protected:
 	AActor* GetFocusedActor() const { return BindSlots.IsValidIndex(FocusedIndex) ? BindSlots[FocusedIndex].SlotActor : nullptr; }

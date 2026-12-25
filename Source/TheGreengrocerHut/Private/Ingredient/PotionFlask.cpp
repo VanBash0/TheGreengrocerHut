@@ -68,7 +68,7 @@ void APotionFlask::OnPotionMeshLoaded(TSoftObjectPtr<UStaticMesh> SoftMesh)
 		UE_LOG(LogTemp, Warning, TEXT("%s: меш не загружен (%s)"), *GetName(), *SoftMesh.ToString());
 	}
 
-	WaterMID  = MeshComp->CreateDynamicMaterialInstance(WaterSlotIndex);
+	WaterMID = MeshComp->CreateDynamicMaterialInstance(WaterSlotIndex);
 
 	ApplyVisuals();
 	SetActorHiddenInGame(false);

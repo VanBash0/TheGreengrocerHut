@@ -8,6 +8,7 @@
 #include "Ingredient/Potion/CauldronViewer.h"
 #include "Cauldron.generated.h"
 
+class APotionFlask;
 class AIngredientActor;
 class UInteractableComponent;
 class UAudioComponent;
@@ -28,6 +29,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	
+	bool IsPotionReady() const;
+	void CompletePotion();
+	
 public:
 	UFUNCTION(BlueprintNativeEvent, Category = "Action")
 	void OnIngredientAdded(AIngredientActor* Ingredient);
@@ -35,6 +39,9 @@ public:
 	
 	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
 	void OnBoilingOn();
+	
+	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
+	void OnPotionFill();
 	
 public:
 	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
@@ -75,6 +82,12 @@ private:
 	bool IsMouseOverLadle(APlayerController* PC) const;
 	void MoveLadle(const FVector& Location, const FQuat& Rotation, float DeltaTime, float Speed);
 
+private:
+	UFUNCTION() void HandlePotionFlaskClick(AActor* TouchedActor, FKey ButtonPressed);
+	
+	void StartFlask();
+	void FlaskTick(float DeltaTime);
+	
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Event") FOnIngredientAdded OnAdded;
 	UPROPERTY(BlueprintAssignable, Category = "Event") FOnStirTurn OnStirTurn;
@@ -145,13 +158,23 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Debug") bool bDrawStirDebug = true;
 	
+public:
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") TSubclassOf<APotionFlask> PotionFlaskClass;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") TObjectPtr<USoundBase> FlaskDipSound;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask", meta = (MakeEditWidget = true)) FTransform IdleFlaskTransform;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskExitTime = 0.4f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskAppearTime = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskSwingDegrees = 5.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskDiveTime = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskFillTime = 1.0f;
+
 protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "ConverterViewer")
 	TObjectPtr<ACauldronViewer> OwnerViewer;
 	
 protected:
 	enum class InteractionState { None, TakeIngredient, TakeWater };
-	enum class ViewState { None, Idle, FollowMouse, FinishPotion };
+	enum class ViewState { None, Idle, FollowMouse, FinishPotion, GrabPotion };
 	
 	InteractionState CurrentInteractionState = InteractionState::None;
 	ViewState CurrentViewState = ViewState::None;
@@ -193,4 +216,16 @@ private:
 	float Boil = 0.0f;
 	float SwirlAngle = 0.f;
 	float BobPhase = 0.0f;
+	
+private:
+	enum class FlaskPhase {  Exit, Hidden, Appear, Wait, Dive, Fill, Out };
+	
+	UPROPERTY() TObjectPtr<APotionFlask> PotionFlask;
+	
+	FlaskPhase CurrentFlaskPhase = FlaskPhase::Hidden;
+	
+	FVector FlaskStart;
+	
+	float FlaskElapsed = 0.0f;
+	float FlaskHover = 0.0f;
 };
