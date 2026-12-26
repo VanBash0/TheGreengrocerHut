@@ -656,7 +656,7 @@ void ACauldron::ResetCauldron()
 	SecondColorFrom = SecondColorTo = SecondColorDefault;
 	ColorMix = 1.f;
 	
-	WaterMID->SetScalarParameterValue(TEXT("Fullness"), 0.0f);
+	WaterMID->SetScalarParameterValue(TEXT("Fullness"), FullnessCurve.GetRichCurve() ? FullnessCurve.GetRichCurve()->Eval(0.0f) : 0.0f);
 	WaterMID->SetScalarParameterValue(TEXT("Emissive"), 0.0f);
 	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FirstColorDefault);
 	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), SecondColorDefault);
