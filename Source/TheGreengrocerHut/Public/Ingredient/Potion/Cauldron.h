@@ -17,6 +17,17 @@ class UBoxComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnIngredientAdded, FName, IngredientName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnStirTurn, bool, bClockwise, float, Accuracy);
 
+UENUM(BlueprintType)
+enum class ECauldronState : uint8
+{
+	Empty,
+	TakingIngredient,
+	FillingWater,
+	Brewing,
+	Ready,
+	Bottling
+};
+
 UCLASS(BlueprintType)
 class THEGREENGROCERHUT_API ACauldron : public AActor, public IInteractable, public IViewerSlotActor
 {
@@ -29,7 +40,17 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	
-	bool IsPotionReady() const;
+	UFUNCTION(BlueprintPure)
+	bool InCauldron() const { return CurrentViewState != ViewState::None; }
+	
+	bool IsBrewComplete() const;
+	bool IsBoiling() const;
+	
+	void SetState(ECauldronState NewState);
+	void RefreshState();
+	void StopStir();
+	void StartBottling();
+	
 	void CompletePotion();
 	
 public:
@@ -37,11 +58,11 @@ public:
 	void OnIngredientAdded(AIngredientActor* Ingredient);
 	void OnIngredientAdded_Implementation(AIngredientActor* Ingredient);
 	
-	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
-	void OnBoilingOn();
+	UFUNCTION(BlueprintCallable, Category = "Action")
+	void ResetCauldron();
 	
 	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
-	void OnPotionFill();
+	void OnReset();
 	
 public:
 	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
@@ -57,7 +78,6 @@ public:
 	float GetParallaxScale() const { return CurrentViewState == ViewState::None ? 1.0f : ProcessParallaxScale; }
 	
 private:
-	void ResetCauldron();
 	void UpdateAfterReceiveIngredient();
 	
 private:
@@ -173,14 +193,12 @@ protected:
 	TObjectPtr<ACauldronViewer> OwnerViewer;
 	
 protected:
-	enum class InteractionState { None, TakeIngredient, TakeWater };
-	enum class ViewState { None, Idle, FollowMouse, FinishPotion, GrabPotion };
+	enum class ViewState { None, Idle, Stirring };
 	
-	InteractionState CurrentInteractionState = InteractionState::None;
+	UPROPERTY(BlueprintReadOnly)
+	ECauldronState State = ECauldronState::Empty;
+	
 	ViewState CurrentViewState = ViewState::None;
-	
-	bool bAddWater = false; 
-	bool bBoiling = false;
 	
 	int32 TargetMixingCount = 0;
 	int32 CurrentMixingCount = 0;

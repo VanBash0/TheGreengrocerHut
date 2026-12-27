@@ -73,7 +73,7 @@ void ACauldron::BeginPlay()
 
 void ACauldron::OnViewerEnter_Implementation()
 {
-	CurrentViewState = CurrentMixingCount >= TargetMixingCount ? ViewState::FinishPotion : ViewState::Idle;
+	CurrentViewState = ViewState::Idle;
 	
 	UInteractorComponent* Interactor = OwnerViewer->GetCurrentInteractor();
 	if (Interactor)
@@ -86,21 +86,16 @@ void ACauldron::OnViewerEnter_Implementation()
 
 void ACauldron::OnViewerExit_Implementation()
 {
+	StopStir();
 	CurrentViewState = ViewState::None;
 	
-	if (IsValid(PotionFlask))
+	if (State != ECauldronState::Bottling && IsValid(PotionFlask))
 	{
 		PotionFlask->OnClicked.RemoveDynamic(this, &ACauldron::HandlePotionFlaskClick);
 
 		FlaskElapsed = 0.f;
 		CurrentFlaskPhase = FlaskPhase::Exit;
 	}
-	else
-	{
-		CurrentFlaskPhase = FlaskPhase::Hidden;
-	}
-	
-	IdealLineMesh->SetVisibility(false);
 	
 	UInteractorComponent* Interactor = OwnerViewer->GetCurrentInteractor();
 	if (Interactor)
@@ -123,10 +118,10 @@ void ACauldron::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	switch (CurrentInteractionState)
+	switch (State)
 	{
-		case InteractionState::TakeIngredient: TakingTick(DeltaTime); break;
-		case InteractionState::TakeWater: WaterTick(DeltaTime); break;
+		case ECauldronState::TakingIngredient: TakingTick(DeltaTime); break;
+		case ECauldronState::FillingWater: WaterTick(DeltaTime); break;
 		default: break;
 	}
 
@@ -137,15 +132,13 @@ void ACauldron::Tick(float DeltaTime)
 	
 	const bool bLadleAway = !LadleMesh->GetRelativeLocation().Equals(LadleHomeLocation, 0.05f) || !LadleMesh->GetRelativeRotation().Quaternion().Equals(LadleHomeRotation, 0.001f);
 
-	SetActorTickEnabled(bLadleAway || CurrentViewState != ViewState::None || CurrentInteractionState != InteractionState::None || !Ingredients.IsEmpty());
+	SetActorTickEnabled(bLadleAway || CurrentViewState != ViewState::None || State != ECauldronState::Empty || CurrentFlaskPhase != FlaskPhase::Hidden);
 }
 
 void ACauldron::TakingTick(float DeltaTime)
 {
-	if (CurrentInteractionState != InteractionState::TakeIngredient) { return; }
-	
 	AIngredientActor* Ing = TakingIngredient.Get();
-	if (!IsValid(Ing)) { CurrentInteractionState = InteractionState::None; return; }
+	if (!IsValid(Ing)) { RefreshState(); return; }
 
 	InteractionProgress += DeltaTime;
 
@@ -176,14 +169,13 @@ void ACauldron::TakingTick(float DeltaTime)
 	if (InteractionProgress >= FlyTime + HoverTime + DiveTime)
 	{
 		OnAdded.Broadcast(Ing->IngredientNameRef.RowName);
+		if (State != ECauldronState::TakingIngredient) { return; }
 		OnIngredientAdded(Ing);
 	}
 }
 
 void ACauldron::WaterTick(float DeltaTime)
 {
-	if (CurrentInteractionState != InteractionState::TakeWater) { return; }
-	
 	InteractionProgress = FMath::Clamp(InteractionProgress + FullnessSpeed * DeltaTime, 0.f, 1.f);
 
 	const FRichCurve* Curve = FullnessCurve.GetRichCurveConst();
@@ -195,7 +187,7 @@ void ACauldron::WaterTick(float DeltaTime)
 	
 	if (InteractionProgress >= 1.0f)
 	{
-		CurrentInteractionState = InteractionState::None;
+		RefreshState();
 		
 		UGameplayStatics::SpawnSoundAtLocation(GetWorld(), TakePotionBaseSound, GetActorLocation());
 	}
@@ -205,7 +197,7 @@ void ACauldron::FloatingTick(float DeltaTime)
 {
 	if (!FloatingComp) { return; }
 	
-	Boil = FMath::FInterpTo(Boil, bBoiling ? 1.0f : 0.0f, DeltaTime, 1.0f);
+	Boil = FMath::FInterpTo(Boil, IsBoiling() ? 1.0f : 0.0f, DeltaTime, 1.0f);
 	BobPhase += FMath::Lerp(1.5f, 7.f, Boil) * DeltaTime;
 	
 	FloatingComp->SetVariableFloat(TEXT("BobPhase"), BobPhase);
@@ -232,7 +224,7 @@ void ACauldron::LadleTick(float DeltaTime)
 	case ViewState::None: MoveLadle(LadleHomeLocation, LadleHomeRotation, DeltaTime, 8.0f); break;
 	case ViewState::Idle:
 		{
-			const bool bHover = bAddWater && IsMouseOverLadle(PC);
+			const bool bHover = State == ECauldronState::Brewing && IsMouseOverLadle(PC);
 			
 			FVector Location = LadleHomeLocation + FVector(0.0f, 0.0f, bHover ? HoverLadleLift : 0.0f);
 			FQuat Rotation = bHover ? HoverLadleRotation.Quaternion() * LadleHomeRotation : LadleHomeRotation;
@@ -242,17 +234,13 @@ void ACauldron::LadleTick(float DeltaTime)
 			if (bHover && bClick) { StartStir(); }
 			break;
 		}
-	case ViewState::FollowMouse:
+	case ViewState::Stirring:
 		if (bClick)
 		{
-			CurrentViewState = ViewState::Idle;
-			IdealLineMesh->SetVisibility(false);
+			StopStir();
 			break;
 		}
 		Step = StirTick(DeltaTime, PC);
-		break;
-	case ViewState::FinishPotion:
-		MoveLadle(LadleHomeLocation, LadleHomeRotation, DeltaTime, 8.f);
 		break;
 	default:
 		break;
@@ -353,15 +341,21 @@ float ACauldron::StirTick(float DeltaTime, APlayerController* PC)
 		DrawDebugCircle(GetWorld(), T.TransformPosition(Center), IdealRadius, 48, Accuracy > 0.5f ? FColor::Green : FColor::Red, false, -1.f, 0, 0.3f, T.GetUnitAxis(EAxis::X), T.GetUnitAxis(EAxis::Y), false);
 	}
 	
-	if (!bBoiling || CurrentMixingCount >= TargetMixingCount)
+	if (State != ECauldronState::Brewing || TargetMixingCount <= 0)
 	{
 		ResetTurn();
 		return Step;
 	}
 	
 	ColorMix = FMath::Min(1.0f, ColorMix + FMath::Abs(Step) / (UE_TWO_PI * FMath::Max(TargetMixingCount, 0.1f)));
-	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FMath::Lerp(FirstColorFrom, FirstColorTo, ColorMix));
-	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), FMath::Lerp(SecondColorFrom, SecondColorTo, ColorMix));
+	FLinearColor First = FMath::Lerp(FirstColorFrom, FirstColorTo, ColorMix);
+	FLinearColor Second = FMath::Lerp(SecondColorFrom, SecondColorTo, ColorMix);
+	
+	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), First);
+	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), Second);
+	
+	FloatingComp->SetColorParameter(TEXT("FirstColor"), First);
+	FloatingComp->SetColorParameter(TEXT("SecondColor"), Second);
 	
 	const float OldTurn = TurnAngle;
 	TurnAngle += Step;
@@ -381,14 +375,9 @@ float ACauldron::StirTick(float DeltaTime, APlayerController* PC)
 		ResetTurn();
 	}
 	
-	if (CurrentMixingCount >= TargetMixingCount)
+	if (IsBrewComplete())
 	{
-		CurrentViewState = ViewState::FinishPotion;
-		StartFlask();
-		
-		IdealLineMesh->SetVisibility(false);
-
-		ResetTurn();
+		SetState(ECauldronState::Ready);
 	}
 
 	return Step;
@@ -398,22 +387,21 @@ void ACauldron::FlaskTick(float DeltaTime)
 {
 	if (CurrentFlaskPhase == FlaskPhase::Hidden)
 	{
-		const bool bInViewer =
-	CurrentViewState != ViewState::None &&
-	CurrentViewState != ViewState::GrabPotion;
-		if (bInViewer && IsPotionReady()) { StartFlask(); }
+		if (CurrentViewState != ViewState::None && State == ECauldronState::Ready) { StartFlask(); }
 		return;
 	}
 
 	if (!IsValid(PotionFlask))
 	{
+		const bool bDrained = CurrentFlaskPhase == FlaskPhase::Fill || CurrentFlaskPhase == FlaskPhase::Out;
 		PotionFlask = nullptr;
 		
 		FlaskHover = 0.0f;
 		FlaskElapsed = 0.0f;
 		CurrentFlaskPhase = FlaskPhase::Hidden;
 		
-		CurrentViewState = ViewState::Idle;
+		if (bDrained) { ResetCauldron(); }
+		else if (State == ECauldronState::Bottling) { SetState(ECauldronState::Ready); }
 		return;
 	}
 
@@ -479,9 +467,7 @@ void ACauldron::FlaskTick(float DeltaTime)
 
 			if (bHover && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 			{
-				CurrentViewState = ViewState::GrabPotion;
-				FlaskElapsed = 0.0f;
-				CurrentFlaskPhase = FlaskPhase::Dive;
+				StartBottling();
 			}
 			break;
 		}
@@ -496,12 +482,9 @@ void ACauldron::FlaskTick(float DeltaTime)
 				UGameplayStatics::SpawnSoundAtLocation(GetWorld(), FlaskDipSound, Bottom);
 				PotionFlask->Initialize(Ingredients);
 
-				bBoiling = false;
 				WorkSound->FadeOut(FlaskFillTime, 0.f);
 				FloatingComp->Deactivate();
 				
-				OnPotionFill();
-
 				FlaskElapsed = 0.0f;
 				CurrentFlaskPhase = FlaskPhase::Fill;
 			}
@@ -542,8 +525,7 @@ void ACauldron::TakeIngredient(AIngredientActor* Ingredient)
 {
 	if (!IsValid(Ingredient)) { return; }
 	
-	const bool IsPotion = IsPotionBase(Ingredient);
-	if (!bAddWater && !IsPotion) { return; }
+	if (Ingredients.IsEmpty() && !IsPotionBase(Ingredient)) { return; }
 	
 	TakingIngredient = Ingredient;
 
@@ -558,7 +540,7 @@ void ACauldron::TakeIngredient(AIngredientActor* Ingredient)
 	TakeStart = Ingredient->GetActorLocation();
 	
 	InteractionProgress = 0.0f;
-	CurrentInteractionState = InteractionState::TakeIngredient;
+	SetState(ECauldronState::TakingIngredient);
 	
 	SetActorTickEnabled(true);
 }
@@ -573,8 +555,44 @@ void ACauldron::StartStir()
 	LastStirMouseY = -1.0f;
 	
 	ResetTurn();
-	CurrentViewState = ViewState::FollowMouse;
+	CurrentViewState = ViewState::Stirring;
 	IdealLineMesh->SetVisibility(true);
+}
+
+void ACauldron::StopStir()
+{
+	if (CurrentViewState != ViewState::Stirring) { return; }
+	
+	CurrentViewState = ViewState::Idle;
+	IdealLineMesh->SetVisibility(false);
+	ResetTurn();
+}
+
+void ACauldron::SetState(ECauldronState NewState)
+{
+	if (State == NewState) { return; }
+	
+	UE_LOG(LogTemp, Log, TEXT("Cauldron: %s -> %s"), *UEnum::GetValueAsString(State), *UEnum::GetValueAsString(NewState));
+	State = NewState;
+	
+	if (State != ECauldronState::Brewing) { StopStir(); }
+}
+
+void ACauldron::RefreshState()
+{
+	if (Ingredients.IsEmpty()) { SetState(ECauldronState::Empty); }
+	else { SetState(IsBrewComplete() ? ECauldronState::Ready : ECauldronState::Brewing); }
+}
+
+void ACauldron::StartBottling()
+{
+	if (State != ECauldronState::Ready || CurrentViewState == ViewState::None || CurrentFlaskPhase != FlaskPhase::Wait) { return; }
+	
+	PotionFlask->OnClicked.RemoveDynamic(this, &ACauldron::HandlePotionFlaskClick);
+	
+	FlaskElapsed = 0.0f;
+	CurrentFlaskPhase = FlaskPhase::Dive;
+	SetState(ECauldronState::Bottling);
 }
 
 void ACauldron::StartFlask()
@@ -592,9 +610,9 @@ void ACauldron::StartFlask()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	PotionFlask = GetWorld()->SpawnActor<APotionFlask>(PotionFlaskClass, FlaskStart, GetActorTransform().TransformRotation(IdleFlaskTransform.GetRotation()).Rotator(), Params);
-	PotionFlask->SetActorScale3D(IdleFlaskTransform.GetScale3D());
-	
 	if (!PotionFlask) { return; }
+	
+	PotionFlask->SetActorScale3D(IdleFlaskTransform.GetScale3D());
 
 	PotionFlask->Grabbable->bCanGrab = false;
 	if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(PotionFlask->GetRootComponent()))
@@ -605,29 +623,26 @@ void ACauldron::StartFlask()
 	
 	PotionFlask->OnClicked.AddUniqueDynamic(this, &ACauldron::HandlePotionFlaskClick);
 	
-	CurrentViewState = ViewState::FinishPotion;
-	IdealLineMesh->SetVisibility(false);
-	
 	CurrentFlaskPhase = FlaskPhase::Appear;
 	FlaskElapsed = 0.0f;
 }
 
 void ACauldron::OnIngredientAdded_Implementation(AIngredientActor* Ingredient)
 {
-	if (IsPotionBase(Ingredient) && !bAddWater)
+	const bool bFirst = Ingredients.IsEmpty();
+	
+	if (bFirst)
 	{
 		InteractionProgress = 0.0f;
-		CurrentInteractionState = InteractionState::TakeWater;
-		
-		bAddWater = true;
 		
 		WaterMID->SetVectorParameterValue(TEXT("FirstColor"), Ingredient->GetIngredientData()->MainColor);
 		WaterMID->SetVectorParameterValue(TEXT("SecondColor"), Ingredient->GetIngredientData()->MainColor);
+		
+		FloatingComp->SetColorParameter(TEXT("FirstColor"), Ingredient->GetIngredientData()->MainColor);
+		FloatingComp->SetColorParameter(TEXT("SecondColor"), Ingredient->GetIngredientData()->MainColor);
 	}
 	else
 	{
-		CurrentInteractionState = InteractionState::None;
-		
 		UGameplayStatics::SpawnSoundAtLocation(GetWorld(), TakeIngredientSound, GetActorLocation());	
 	}
 	
@@ -635,20 +650,55 @@ void ACauldron::OnIngredientAdded_Implementation(AIngredientActor* Ingredient)
 	GetWorld()->DestroyActor(Ingredient);
 	
 	UpdateAfterReceiveIngredient();
+	
+	if (bFirst)
+	{
+		SetState(ECauldronState::FillingWater);
+		WorkSound->Play();
+	}
+	else
+	{
+		RefreshState();
+	}
 }
 
 void ACauldron::ResetCauldron()
 {
+	AIngredientActor* Flying = TakingIngredient.Get();
+	if (State == ECauldronState::TakingIngredient && IsValid(Flying))
+	{
+		if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Flying->GetRootComponent()))
+		{
+			Prim->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Prim->SetSimulatePhysics(true);
+		}
+		if (Flying->GrabbableComponent) { Flying->GrabbableComponent->bCanGrab = true; }
+	}
+	TakingIngredient.Reset();
+	
+	if (IsValid(PotionFlask))
+	{
+		PotionFlask->OnClicked.RemoveDynamic(this, &ACauldron::HandlePotionFlaskClick);
+		PotionFlask->Destroy();
+	}
+	PotionFlask = nullptr;
+	CurrentFlaskPhase = FlaskPhase::Hidden;
+	FlaskElapsed = FlaskHover = 0.0f;
+	
+	StopStir();
+	bClickInTick = false;
+	Boil = BobPhase = SwirlAngle = 0.0f;
+	StirSpeed = StirPhase = MouseKick = 0.0f;
+	
+	WorkSound->Stop();
+	FloatingComp->DeactivateImmediate();
+	
 	Ingredients.Empty();
-	bAddWater = false;
-	bBoiling = false;
 	TargetMixingCount = 0;
 	CurrentMixingCount = 0;
 	
-	CurrentInteractionState = InteractionState::None;
+	SetState(ECauldronState::Empty);
 	InteractionProgress = 0.0f;
-	
-	CurrentViewState = ViewState::None;
 	
 	ResetTurn();
 	ClockwiseCount = CounterClockwiseCount = 0;
@@ -661,9 +711,17 @@ void ACauldron::ResetCauldron()
 	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FirstColorDefault);
 	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), SecondColorDefault);
 	
+	FloatingComp->SetColorParameter(TEXT("FirstColor"), FirstColorDefault);
+	FloatingComp->SetColorParameter(TEXT("SecondColor"), SecondColorDefault);
+	
 	FloatingComp->SetVariableFloat(TEXT("Seed"), FMath::FRandRange(0.f, 100.f));
 	UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMeshSM(FloatingComp, TEXT("IngredientsMesh"), TArray<UStaticMesh*>());
 	UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayFloat(FloatingComp, TEXT("IngredientsMixingScale"), TArray<float>());
+	WaterMID->SetScalarParameterValue(TEXT("StirAngle"), 0.0f);
+	WaterMID->SetScalarParameterValue(TEXT("StirSpeed"), 0.0f);
+	
+	SetActorTickEnabled(true);
+	OnReset();
 }
 
 void ACauldron::ResetTurn()
@@ -738,15 +796,21 @@ void ACauldron::CompletePotion()
 		}
 	}
 
-	if (IsValid(OwnerViewer))
+	if (IsValid(OwnerViewer) && CurrentViewState != ViewState::None)
 	{
 		OwnerViewer->RequestExit();
 	}
 }
 
-bool ACauldron::IsPotionReady() const
+bool ACauldron::IsBrewComplete() const
 {
-	return bAddWater && TargetMixingCount > 0 && CurrentMixingCount >= TargetMixingCount;
+	return !Ingredients.IsEmpty() && TargetMixingCount > 0 && CurrentMixingCount >= TargetMixingCount;
+}
+
+bool ACauldron::IsBoiling() const
+{
+	const bool bDrained = State == ECauldronState::Bottling && CurrentFlaskPhase != FlaskPhase::Dive;
+	return !Ingredients.IsEmpty() && !bDrained;
 }
 
 bool ACauldron::IsPotionBase(const AIngredientActor* const Ingredient) const
@@ -768,11 +832,7 @@ void ACauldron::MoveLadle(const FVector& Location, const FQuat& Rotation, float 
 
 void ACauldron::HandlePotionFlaskClick(AActor* TouchedActor, FKey ButtonPressed)
 {
-	if (CurrentViewState != ViewState::FinishPotion || CurrentFlaskPhase != FlaskPhase::Wait) { return; }
-	
-	CurrentFlaskPhase = FlaskPhase::Dive;
-	
-	PotionFlask->OnClicked.RemoveDynamic(this, &ACauldron::HandlePotionFlaskClick);
+	StartBottling();
 }
 
 void ACauldron::UpdateTargetColors()
@@ -814,22 +874,20 @@ bool ACauldron::CanInteract_Implementation(const FInteractContext& Context) cons
 {
 	if (Context.Action != EInteractAction::Primary) { return false; }
 	
-	if (CurrentInteractionState != InteractionState::None || CurrentViewState != ViewState::None) { return false; }
+	if (CurrentViewState != ViewState::None) { return false; }
+	
+	if (State != ECauldronState::Empty && State != ECauldronState::Brewing && State != ECauldronState::Ready) { return false; }
 	
 	if (Context.HeldItem)
 	{
 		if (AIngredientActor* Ingredient = Cast<AIngredientActor>(Context.HeldItem->GetOwner()))
 		{
-			if (bAddWater) { return true; }
-			
-			return IsPotionBase(Ingredient);
+			return State != ECauldronState::Empty || IsPotionBase(Ingredient);
 		}
 	}
 	else
 	{
-		if (bBoiling) { return true; }
-		
-		return bAddWater;
+		return State != ECauldronState::Empty;
 	}
 	
 	return false;
@@ -847,17 +905,9 @@ void ACauldron::Interact_Implementation(const FInteractContext& Context)
 	}
 	else
 	{
-		if (!bBoiling)
+		if (State != ECauldronState::Empty && IsValid(OwnerViewer))
 		{
-			bBoiling = true;
-			OnBoilingOn();
-			
-		}
-		else
-		{
-			if (!IsValid(OwnerViewer)) { return; }
-	
-			OwnerViewer->TryEnter(0);	
+			OwnerViewer->TryEnter(0);
 		}
 	}
 }
@@ -879,23 +929,13 @@ FText ACauldron::GetPrompt_Implementation(const FInteractContext& Context) const
 			}
 		}
 	}
-	else
+	else if (State == ECauldronState::Ready)
 	{
-		if (!bBoiling)
-		{
-			return LOCTEXT("Boiling", "Зажечь");
-		}
-		else
-		{
-			if (CurrentMixingCount >= TargetMixingCount)
-			{
-				return LOCTEXT("FinishPotion", "Набрать");
-			}
-			else
-			{
-				return LOCTEXT("GoToMixing", "Перемешать");	
-			}	
-		}
+		return LOCTEXT("FinishPotion", "Набрать");
+	}
+	else if (State == ECauldronState::Brewing)
+	{
+		return LOCTEXT("GoToMixing", "Перемешать");
 	}
 	
 	return FText::GetEmpty();
