@@ -239,7 +239,10 @@ void ACauldron::LadleTick(float DeltaTime)
 	case ViewState::None: MoveLadle(LadleHomeLocation, LadleHomeRotation, DeltaTime, 8.0f); break;
 	case ViewState::Idle:
 		{
-			const bool bHover = State == ECauldronState::Brewing && IsMouseOverLadle(PC);
+			const bool bHover = State == ECauldronState::Brewing && IsMouseOverLadle(PC) && (GetWorld()->GetTimeSeconds() - LastUnHoverTime) >= 0.5f;
+			
+			if (bLadleHover && !bHover) { LastUnHoverTime= GetWorld()->GetTimeSeconds(); }
+			bLadleHover = bHover;
 			
 			FVector Location = LadleHomeLocation + FVector(0.0f, 0.0f, bHover ? HoverLadleLift : 0.0f);
 			FQuat Rotation = bHover ? HoverLadleRotation.Quaternion() * LadleHomeRotation : LadleHomeRotation;
@@ -360,7 +363,7 @@ float ACauldron::StirTick(float DeltaTime, APlayerController* PC)
 		return Step;
 	}
 	
-	ColorMix = FMath::Min(1.0f, ColorMix + FMath::Abs(Step) / (UE_TWO_PI * FMath::Max(TargetMixingCount, 0.1f)));
+	ColorMix = FMath::Min(1.0f, ColorMix + FMath::Abs(Step) / (UE_TWO_PI * ColorMixTurns));
 	
 	FLinearColor First, Second;
 	GetCurrentColors(First, Second);
@@ -491,7 +494,9 @@ void ACauldron::FlaskTick(float DeltaTime)
 			{
 				UGameplayStatics::SpawnSoundAtLocation(GetWorld(), TakeIngredientSound, Bottom);
 				PotionFlask->Initialize(Ingredients);
-
+				
+				UGameplayStatics::SpawnSoundAtLocation(GetWorld(), FinishPotionSound, Bottom);
+				
 				WorkSound->FadeOut(FlaskFillTime, 0.f);
 				FloatingComp->Deactivate();
 				
@@ -510,8 +515,6 @@ void ACauldron::FlaskTick(float DeltaTime)
 	
 			WaterMID->SetScalarParameterValue(TEXT("Fullness"), Fullness);
 			WaterMID->SetScalarParameterValue(TEXT("Emissive"), Emissive);
-
-			UGameplayStatics::SpawnSoundAtLocation(GetWorld(), FinishPotionSound, Bottom);
 			
 			if (T >= 1.f)
 			{
@@ -645,25 +648,13 @@ void ACauldron::StartFlask()
 void ACauldron::OnIngredientAdded_Implementation(AIngredientActor* Ingredient)
 {
 	const bool bFirst = Ingredients.IsEmpty();
+	const FLinearColor MainColor = Ingredient->GetIngredientData()->MainColor;
 	
-	if (bFirst)
-	{
-		InteractionProgress = 0.0f;
-		
-		FirstColorFrom = FirstColorTo = Ingredient->GetIngredientData()->MainColor;
-		SecondColorFrom = SecondColorTo = Ingredient->GetIngredientData()->MainColor;
-		
-		WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FirstColorFrom);
-		WaterMID->SetVectorParameterValue(TEXT("SecondColor"), SecondColorFrom);
-	}
-	else
-	{
-		UIngredientFunctionLibary::GetTwoStrongestColors(Ingredients, FirstColorTo, SecondColorTo);
-	}
-	ColorMix = 0.f;
+	FLinearColor CurrentFirst, CurrentSecond;
+	GetCurrentColors(CurrentFirst, CurrentSecond);
 	
 	UGameplayStatics::SpawnSoundAtLocation(GetWorld(), bFirst ? TakePotionBaseSound : TakeIngredientSound, GetActorLocation());	
-	
+
 	Ingredients.Add(*Ingredient->GetIngredientData());
 	GetWorld()->DestroyActor(Ingredient);
 	
@@ -671,11 +662,29 @@ void ACauldron::OnIngredientAdded_Implementation(AIngredientActor* Ingredient)
 	
 	if (bFirst)
 	{
+		InteractionProgress = 0.0f;
+		
+		FirstColorFrom = FirstColorTo = MainColor;
+		SecondColorFrom = SecondColorTo = MainColor;
+		ColorMix = 1.0f;
+		
+		WaterMID->SetVectorParameterValue(TEXT("FirstColor"), MainColor);
+		WaterMID->SetVectorParameterValue(TEXT("SecondColor"), MainColor);
+
 		SetState(ECauldronState::FillingWater);
 		WorkSound->Play();
 	}
 	else
 	{
+		FirstColorFrom = CurrentFirst;
+		SecondColorFrom = CurrentSecond;
+		
+		UIngredientFunctionLibary::GetTwoStrongestColors(Ingredients, FirstColorTo, SecondColorTo);
+		if (SecondColorTo.IsAlmostBlack()) { SecondColorTo = FirstColorTo; }
+
+		ColorMix = 0.0f;
+		ColorMixTurns = FMath::Max(TargetMixingCount - CurrentMixingCount, 1);
+
 		RefreshState();
 	}
 }
@@ -702,6 +711,9 @@ void ACauldron::ResetCauldron()
 	PotionFlask = nullptr;
 	CurrentFlaskPhase = FlaskPhase::Hidden;
 	FlaskElapsed = FlaskHover = 0.0f;
+	
+	bLadleHover = false;
+	LastUnHoverTime = 0.0f;
 	
 	StopStir();
 	bClickInTick = false;

@@ -224,7 +224,7 @@ private:
 	FVector LadleHomeLocation;
 	FQuat LadleHomeRotation;
 	FLinearColor FirstColorFrom, FirstColorTo, SecondColorFrom, SecondColorTo;
-	float ColorMix = 1.0f;
+	float ColorMix = 1.0f, ColorMixTurns = 1.0f;
 	float StirAngle = 0.0f, CurrentStirRadius = 0.0f, StirSpeed = 0.0f, StirPhase = 0.0f;
 	float TurnAngle = 0.0f, AccuracySum = 0.0f, WeightSum = 0.0f;
 	int32 ClockwiseCount = 0, CounterClockwiseCount = 0;
@@ -232,6 +232,9 @@ private:
 	float LastStirMouseY = -1.0f;;
 	float LastStirDir = 1.f;
 	bool bClickInTick = false;
+	
+	bool bLadleHover = false;
+	float LastUnHoverTime = 0.0f;
 	
 protected:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaterMID;
