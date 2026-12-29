@@ -62,11 +62,11 @@ void ACauldron::BeginPlay()
 	
 	WaterMID = CauldronMesh->CreateDynamicMaterialInstance(1);
 	
-	FirstColorDefault = WaterMID->K2_GetVectorParameterValue(TEXT("FirstColor"));
-	SecondColorDefault = WaterMID->K2_GetVectorParameterValue(TEXT("SecondColor"));
-	
 	LadleHomeLocation = LadleMesh->GetRelativeLocation();
 	LadleHomeRotation = LadleMesh->GetRelativeRotation().Quaternion();
+	
+	LadleBaseLocation = LadleHomeLocation;
+	LadleBaseRotation = LadleHomeRotation;
 	
 	ResetCauldron();
 }
@@ -79,6 +79,15 @@ void ACauldron::OnViewerEnter_Implementation()
 	if (Interactor)
 	{
 		Interactor->OnAction.AddUniqueDynamic(this, &ACauldron::HandlePlayerAction);	
+	}
+	
+	if (const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0))
+	{
+		const FVector Center = StirCenter->GetRelativeLocation();
+		const FVector ToPlayer = GetActorTransform().InverseTransformPosition(Pawn->GetActorLocation()) - Center;
+		const FVector ToHome = LadleBaseLocation - Center;
+
+		LadleTargetYaw = ToPlayer.Rotation().Yaw - ToHome.Rotation().Yaw + LadleYawOffset;
 	}
 	
 	SetActorTickEnabled(true);
@@ -188,8 +197,6 @@ void ACauldron::WaterTick(float DeltaTime)
 	if (InteractionProgress >= 1.0f)
 	{
 		RefreshState();
-		
-		UGameplayStatics::SpawnSoundAtLocation(GetWorld(), TakePotionBaseSound, GetActorLocation());
 	}
 }
 
@@ -219,6 +226,14 @@ void ACauldron::LadleTick(float DeltaTime)
 
 	float Step = 0.0f;
 
+	LadleYaw += FMath::FindDeltaAngleDegrees(LadleYaw, LadleTargetYaw) * FMath::Min(1.0f, DeltaTime * 6.0f);
+
+	const FVector Center = StirCenter->GetRelativeLocation();
+	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(LadleYaw));
+
+	LadleHomeLocation = Center + Turn.RotateVector(LadleBaseLocation - Center);
+	LadleHomeRotation = Turn * LadleBaseRotation;
+	
 	switch (CurrentViewState)
 	{
 	case ViewState::None: MoveLadle(LadleHomeLocation, LadleHomeRotation, DeltaTime, 8.0f); break;
@@ -251,6 +266,9 @@ void ACauldron::LadleTick(float DeltaTime)
 	StirSpeed = FMath::FInterpTo(StirSpeed, Speed, DeltaTime, 2.f);
 	if (FMath::Abs(StirSpeed) > 0.3f) { LastStirDir = FMath::Sign(StirSpeed); }
 
+	const float Speed01 = FMath::Clamp(FMath::Abs(StirSpeed) / MaxAngularSpeed, 0.0f, 1.0f);
+	WorkSound->SetFloatParameter(TEXT("SwirlStrength"), Speed01);
+	
 	StirPhase = FMath::Fmod(StirPhase + (IdleSwirl * LastStirDir + StirSpeed * WaterSwirl) * DeltaTime, UE_TWO_PI);
 	
 	WaterMID->SetScalarParameterValue(TEXT("StirAngle"), StirPhase);
@@ -272,11 +290,6 @@ void ACauldron::LadleTick(float DeltaTime)
 		const float Progress = 1.0f - FMath::GetMappedRangeValueClamped(FVector2D(PreviousMixing, SumMixing), FVector2D(0.0f, 1.0f), CurrentProgress);
 
 		Scales.Add(Progress);
-	}
-	
-	for (int32 i = 0; i < Scales.Num(); ++i)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Scale[%d] = %.3f"), i, Scales[i]);
 	}
 
 	UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayFloat(FloatingComp, TEXT("IngredientsMixingScale"), Scales);
@@ -331,7 +344,7 @@ float ACauldron::StirTick(float DeltaTime, APlayerController* PC)
 	CamForward = CamForward.GetSafeNormal2D();
 	const FQuat MouseTilt(FVector::CrossProduct(FVector::UpVector, CamForward), FMath::DegreesToRadians(MouseKick * MouseTiltDegrees));
 
-	MoveLadle(Location, MouseTilt * Wobble * Drag * Lean * StirRotation.Quaternion(), DeltaTime, 20.f);
+	MoveLadle(Location, MouseTilt * Wobble * Drag * Lean * LadleHomeRotation, DeltaTime, 20.f);
 
 	const float Accuracy = 1.0f - FMath::Clamp(FMath::Abs(CurrentStirRadius - IdealRadius) / FMath::Max(StirTolerance, 0.1f), 0.f, 1.f);
 
@@ -348,14 +361,12 @@ float ACauldron::StirTick(float DeltaTime, APlayerController* PC)
 	}
 	
 	ColorMix = FMath::Min(1.0f, ColorMix + FMath::Abs(Step) / (UE_TWO_PI * FMath::Max(TargetMixingCount, 0.1f)));
-	FLinearColor First = FMath::Lerp(FirstColorFrom, FirstColorTo, ColorMix);
-	FLinearColor Second = FMath::Lerp(SecondColorFrom, SecondColorTo, ColorMix);
+	
+	FLinearColor First, Second;
+	GetCurrentColors(First, Second);
 	
 	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), First);
 	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), Second);
-	
-	FloatingComp->SetColorParameter(TEXT("FirstColor"), First);
-	FloatingComp->SetColorParameter(TEXT("SecondColor"), Second);
 	
 	const float OldTurn = TurnAngle;
 	TurnAngle += Step;
@@ -369,7 +380,6 @@ float ACauldron::StirTick(float DeltaTime, APlayerController* PC)
 		const bool bClockwise = TurnAngle > 0.f;
 
 		++CurrentMixingCount;
-		UE_LOG(LogTemp, Warning, TEXT("CurrentMixinCount = %i"), CurrentMixingCount); ++(bClockwise ? ClockwiseCount : CounterClockwiseCount);
 		
 		OnStirTurn.Broadcast(bClockwise, Result);
 		ResetTurn();
@@ -479,7 +489,7 @@ void ACauldron::FlaskTick(float DeltaTime)
 
 			if (T >= 1.f)
 			{
-				UGameplayStatics::SpawnSoundAtLocation(GetWorld(), FlaskDipSound, Bottom);
+				UGameplayStatics::SpawnSoundAtLocation(GetWorld(), TakeIngredientSound, Bottom);
 				PotionFlask->Initialize(Ingredients);
 
 				WorkSound->FadeOut(FlaskFillTime, 0.f);
@@ -501,6 +511,8 @@ void ACauldron::FlaskTick(float DeltaTime)
 			WaterMID->SetScalarParameterValue(TEXT("Fullness"), Fullness);
 			WaterMID->SetScalarParameterValue(TEXT("Emissive"), Emissive);
 
+			UGameplayStatics::SpawnSoundAtLocation(GetWorld(), FinishPotionSound, Bottom);
+			
 			if (T >= 1.f)
 			{
 				FloatingComp->DeactivateImmediate();
@@ -592,6 +604,9 @@ void ACauldron::StartBottling()
 	
 	FlaskElapsed = 0.0f;
 	CurrentFlaskPhase = FlaskPhase::Dive;
+	
+	OnStartFilling();
+	
 	SetState(ECauldronState::Bottling);
 }
 
@@ -635,16 +650,19 @@ void ACauldron::OnIngredientAdded_Implementation(AIngredientActor* Ingredient)
 	{
 		InteractionProgress = 0.0f;
 		
-		WaterMID->SetVectorParameterValue(TEXT("FirstColor"), Ingredient->GetIngredientData()->MainColor);
-		WaterMID->SetVectorParameterValue(TEXT("SecondColor"), Ingredient->GetIngredientData()->MainColor);
+		FirstColorFrom = FirstColorTo = Ingredient->GetIngredientData()->MainColor;
+		SecondColorFrom = SecondColorTo = Ingredient->GetIngredientData()->MainColor;
 		
-		FloatingComp->SetColorParameter(TEXT("FirstColor"), Ingredient->GetIngredientData()->MainColor);
-		FloatingComp->SetColorParameter(TEXT("SecondColor"), Ingredient->GetIngredientData()->MainColor);
+		WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FirstColorFrom);
+		WaterMID->SetVectorParameterValue(TEXT("SecondColor"), SecondColorFrom);
 	}
 	else
 	{
-		UGameplayStatics::SpawnSoundAtLocation(GetWorld(), TakeIngredientSound, GetActorLocation());	
+		UIngredientFunctionLibary::GetTwoStrongestColors(Ingredients, FirstColorTo, SecondColorTo);
 	}
+	ColorMix = 0.f;
+	
+	UGameplayStatics::SpawnSoundAtLocation(GetWorld(), bFirst ? TakePotionBaseSound : TakeIngredientSound, GetActorLocation());	
 	
 	Ingredients.Add(*Ingredient->GetIngredientData());
 	GetWorld()->DestroyActor(Ingredient);
@@ -702,17 +720,14 @@ void ACauldron::ResetCauldron()
 	
 	ResetTurn();
 	ClockwiseCount = CounterClockwiseCount = 0;
-	FirstColorFrom = FirstColorTo = FirstColorDefault;
-	SecondColorFrom = SecondColorTo = SecondColorDefault;
+	FirstColorFrom = FirstColorTo = FLinearColor::Blue;
+	SecondColorFrom = SecondColorTo = FLinearColor::Blue;
 	ColorMix = 1.f;
 	
 	WaterMID->SetScalarParameterValue(TEXT("Fullness"), FullnessCurve.GetRichCurve() ? FullnessCurve.GetRichCurve()->Eval(0.0f) : 0.0f);
 	WaterMID->SetScalarParameterValue(TEXT("Emissive"), 0.0f);
-	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FirstColorDefault);
-	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), SecondColorDefault);
-	
-	FloatingComp->SetColorParameter(TEXT("FirstColor"), FirstColorDefault);
-	FloatingComp->SetColorParameter(TEXT("SecondColor"), SecondColorDefault);
+	WaterMID->SetVectorParameterValue(TEXT("FirstColor"), FLinearColor::Blue);
+	WaterMID->SetVectorParameterValue(TEXT("SecondColor"), FLinearColor::Blue);
 	
 	FloatingComp->SetVariableFloat(TEXT("Seed"), FMath::FRandRange(0.f, 100.f));
 	UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMeshSM(FloatingComp, TEXT("IngredientsMesh"), TArray<UStaticMesh*>());
@@ -720,8 +735,9 @@ void ACauldron::ResetCauldron()
 	WaterMID->SetScalarParameterValue(TEXT("StirAngle"), 0.0f);
 	WaterMID->SetScalarParameterValue(TEXT("StirSpeed"), 0.0f);
 	
-	SetActorTickEnabled(true);
 	OnReset();
+	
+	SetActorTickEnabled(true);
 }
 
 void ACauldron::ResetTurn()
@@ -747,8 +763,6 @@ void ACauldron::UpdateAfterReceiveIngredient()
 		else { FloatingComp->Activate(true); }
 		SetActorTickEnabled(true);	
 	}
-	
-	UpdateTargetColors();
 }
 
 void ACauldron::CompletePotion()
@@ -800,6 +814,8 @@ void ACauldron::CompletePotion()
 	{
 		OwnerViewer->RequestExit();
 	}
+	
+	OnPotionPicked.Broadcast();
 }
 
 bool ACauldron::IsBrewComplete() const
@@ -835,14 +851,6 @@ void ACauldron::HandlePotionFlaskClick(AActor* TouchedActor, FKey ButtonPressed)
 	StartBottling();
 }
 
-void ACauldron::UpdateTargetColors()
-{
-	FirstColorFrom = WaterMID->K2_GetVectorParameterValue(TEXT("FirstColor"));
-	SecondColorFrom = WaterMID->K2_GetVectorParameterValue(TEXT("SecondColor"));
-	UIngredientFunctionLibary::GetTwoStrongestColors(Ingredients, FirstColorTo, SecondColorTo);
-	ColorMix = 0.f;
-}
-
 bool ACauldron::GetMouseOnStirPlane(APlayerController* PC, FVector& OutOffset) const
 {
 	FVector Origin, Dir;
@@ -868,6 +876,14 @@ bool ACauldron::IsMouseOverLadle(APlayerController* PC) const
 
 	FHitResult Hit;
 	return LadleMesh->LineTraceComponent(Hit, Origin, Origin + Dir * 10000.f, FCollisionQueryParams(NAME_None, true));
+}
+
+TPair<FLinearColor, FLinearColor> ACauldron::GetCurrentColors() const
+{
+	FLinearColor First = FMath::Lerp(FirstColorFrom, FirstColorTo, ColorMix);
+	FLinearColor Second = FMath::Lerp(SecondColorFrom, SecondColorTo, ColorMix);
+	
+	return  TPair<FLinearColor, FLinearColor>(First, Second);
 }
 
 bool ACauldron::CanInteract_Implementation(const FInteractContext& Context) const

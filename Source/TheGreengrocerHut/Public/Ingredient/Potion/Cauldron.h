@@ -16,6 +16,7 @@ class UBoxComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnIngredientAdded, FName, IngredientName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnStirTurn, bool, bClockwise, float, Accuracy);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPotionPicked);
 
 UENUM(BlueprintType)
 enum class ECauldronState : uint8
@@ -58,11 +59,18 @@ public:
 	void OnIngredientAdded(AIngredientActor* Ingredient);
 	void OnIngredientAdded_Implementation(AIngredientActor* Ingredient);
 	
+	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
+	void OnStartFilling();
+	
 	UFUNCTION(BlueprintCallable, Category = "Action")
 	void ResetCauldron();
 	
 	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
 	void OnReset();
+	
+	UFUNCTION(BlueprintCallable)
+	void GetCurrentColors(FLinearColor& First, FLinearColor& Second) const { TPair<FLinearColor, FLinearColor> Colors = GetCurrentColors();  First = Colors.Key;  Second = Colors.Value; }
+	TPair<FLinearColor, FLinearColor> GetCurrentColors() const;
 	
 public:
 	virtual bool CanInteract_Implementation(const FInteractContext& Context) const override;
@@ -97,7 +105,6 @@ private:
 	float StirTick(float DeltaTime, APlayerController* PC);
 	void StartStir();
 	void ResetTurn();
-	void UpdateTargetColors();
 	bool GetMouseOnStirPlane(APlayerController* PC, FVector& OutOffset) const;
 	bool IsMouseOverLadle(APlayerController* PC) const;
 	void MoveLadle(const FVector& Location, const FQuat& Rotation, float DeltaTime, float Speed);
@@ -111,6 +118,7 @@ private:
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Event") FOnIngredientAdded OnAdded;
 	UPROPERTY(BlueprintAssignable, Category = "Event") FOnStirTurn OnStirTurn;
+	UPROPERTY(BlueprintAssignable, Category = "Event") FOnPotionPicked OnPotionPicked;
 	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Component") TObjectPtr<USceneComponent> Root;
@@ -134,15 +142,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Ingredient") float HoverTime = 0.1f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Ingredient") float DiveTime = 0.35f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Ingredient") float Overshoot = 2.0f;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Take|Ingredient") TObjectPtr<USoundBase> TakeIngredientSound;
-	
+
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Water") float FullnessSpeed = 5.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Water") FRuntimeFloatCurve FullnessCurve;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings|Take|Water") float MaxEmissive = 1.0f;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Take|Water") TObjectPtr<USoundBase> TakePotionBaseSound;
 	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settings|Float") float WaterRadius = 20.0f;
@@ -166,6 +170,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float LeanToCenter = -8.0f;
 	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float SpeedTilt = 2.0f;
 	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float WobbleDegrees = 2.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Pose") float LadleYawOffset = 0.0f;
 	
 	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Mouse") float MouseLiftHeight = 4.0f;
 	UPROPERTY(EditAnywhere, Category = "Settings|Stir|Mouse") float MouseTiltDegrees = 10.0f;
@@ -180,7 +185,6 @@ public:
 	
 public:
 	UPROPERTY(EditAnywhere, Category = "Settings|Flask") TSubclassOf<APotionFlask> PotionFlaskClass;
-	UPROPERTY(EditAnywhere, Category = "Settings|Flask") TObjectPtr<USoundBase> FlaskDipSound;
 	UPROPERTY(EditAnywhere, Category = "Settings|Flask", meta = (MakeEditWidget = true)) FTransform IdleFlaskTransform;
 	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskExitTime = 0.4f;
 	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskAppearTime = 0.5f;
@@ -188,6 +192,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskDiveTime = 0.5f;
 	UPROPERTY(EditAnywhere, Category = "Settings|Flask") float FlaskFillTime = 1.0f;
 
+public:
+	UPROPERTY(EditAnywhere, Category = "Settings|Sound") TObjectPtr<USoundBase> TakeIngredientSound;
+	UPROPERTY(EditAnywhere, Category = "Settings|Sound") TObjectPtr<USoundBase> TakePotionBaseSound;
+	UPROPERTY(EditAnywhere, Category = "Settings|Sound") TObjectPtr<USoundBase> FinishPotionSound;
+	
 protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "ConverterViewer")
 	TObjectPtr<ACauldronViewer> OwnerViewer;
@@ -224,11 +233,8 @@ private:
 	float LastStirDir = 1.f;
 	bool bClickInTick = false;
 	
-private:
+protected:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaterMID;
-	
-	FLinearColor FirstColorDefault;
-	FLinearColor SecondColorDefault;
 	
 private:
 	float Boil = 0.0f;
@@ -246,4 +252,9 @@ private:
 	
 	float FlaskElapsed = 0.0f;
 	float FlaskHover = 0.0f;
+	
+private:
+	FVector LadleBaseLocation;
+	FQuat LadleBaseRotation;
+	float LadleYaw = 0.0f, LadleTargetYaw = 0.0f;
 };
