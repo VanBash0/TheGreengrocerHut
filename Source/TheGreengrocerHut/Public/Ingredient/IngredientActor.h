@@ -24,9 +24,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Main")
 	bool InitializeByRowName(FName RowName);
 	
-	void Initialize(const FIngredient& Data);
-	
 	const FIngredient* GetIngredientData() const { return CurrentData; }
+	
+	const FName& GetIngredientName() const { return IngredientNameRef.RowName; }
+	
+private:
+	void Initialize(const FIngredient& Data);
 	
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Component", meta = (HideInDetailPanel))

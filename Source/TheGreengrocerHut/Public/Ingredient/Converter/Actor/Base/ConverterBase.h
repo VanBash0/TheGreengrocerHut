@@ -15,6 +15,7 @@ class UConverterBaseData;
 class AConverterViewer;
 class UBoxComponent;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnEnter);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConverterProgress, float, Progress);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConverterFinished, FName, ResultRowName);
 
@@ -43,7 +44,12 @@ protected:
 	virtual bool NeedTick() const { return false; }
 	
 public:
+	UFUNCTION(BlueprintPure)
 	virtual const UConverterBaseData* GetConverterData() const PURE_VIRTUAL(AConverterBase::GetConverterData, return nullptr;);
+	
+	UFUNCTION(BlueprintPure)
+	FName GetHeldIngredientName() const;
+	
 	virtual float GetParallaxScale() const { return 1.f; }
 	
 	const AIngredientActor* GetHeldIngredient() const { return HeldIngredient.Get(); }
@@ -105,11 +111,9 @@ private:
 	void ResetStation();
 	
 public:
-	UPROPERTY(BlueprintAssignable)
-	FOnConverterProgress OnProgress;
-	
-	UPROPERTY(BlueprintAssignable)
-	FOnConverterFinished OnFinished;
+	UPROPERTY(BlueprintAssignable) FOnEnter OnEnter;
+	UPROPERTY(BlueprintAssignable) FOnConverterProgress OnProgress;
+	UPROPERTY(BlueprintAssignable) FOnConverterFinished OnFinished;
 	
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Component")

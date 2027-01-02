@@ -1,7 +1,9 @@
 ﻿#include "Ingredient/Container/SeedContainerActor.h"
+
+#include "GameProjectSettings.h"
 #include "Ingredient/Garden/IngredientSeedActor.h"
 #include "Interaction/GrabbableComponent.h"
-#include "GardenStructures.h"
+#include "Ingredient/Garden/GardenStructures.h"
 #include "IngredientFunctionLibary.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -105,7 +107,7 @@ bool ASeedContainerActor::ExtractContainerVariation(FIngredientContainerVariatio
 	const int32 Idx = ResolveVariationIndex(CurrentSavedData.VariationIndex, Vars.Num());
 	if (Idx == INDEX_NONE) { return false; }
 	
-	OutVariation = CurrentData->Info.SeedContainer->Variations[CurrentSavedData.VariationIndex];
+	OutVariation = CurrentData->Info.SeedContainer->Variations[Idx];
 	OutIcon = CurrentData->Info.Icon;
 	
 	OutVariation = Vars[Idx];

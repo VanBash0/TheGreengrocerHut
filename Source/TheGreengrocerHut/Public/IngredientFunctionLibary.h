@@ -7,10 +7,10 @@
 #include "AssetRegistry/ARFilter.h"
 
 #include "IngredientStructures.h"
-#include "GardenStructures.h"
 #include "Symptom/SymptomStructures.h"
 #include "Ingredient/Converter/Data/ConverterBaseData.h"
 #include "Ingredient/Converter/Data/ConverterRecipe.h"
+#include "Ingredient/Garden/GardenStructures.h"
 #include "ClientStruct.h"
 #include "NewsPaperStructures.h"
 

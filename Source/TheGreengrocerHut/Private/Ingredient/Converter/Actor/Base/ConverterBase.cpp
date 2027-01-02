@@ -49,6 +49,12 @@ void AConverterBase::Tick(float DeltaTime)
 	}
 }
 
+FName AConverterBase::GetHeldIngredientName() const
+{
+	if (!HeldIngredient.IsValid()) { return NAME_None; }
+	return HeldIngredient->GetIngredientName();
+}
+
 float AConverterBase::GetProgress() const
 {
 	if (CurrentState == EConverterState::Finished) { return 1.0f; }
@@ -91,6 +97,8 @@ void AConverterBase::OnEnterConverter_Implementation()
 {
 	CurrentState = EConverterState::Entering;
 	AttachIngredient();
+	
+	OnEnter.Broadcast();
 }
 
 void AConverterBase::OnExitConverter_Implementation()

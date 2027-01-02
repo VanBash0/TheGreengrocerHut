@@ -1,7 +1,7 @@
 ﻿#include "Ingredient/Garden/IngredientSeedActor.h"
 
 #include "GameProjectSettings.h"
-#include "GardenStructures.h"
+#include "Ingredient/Garden/GardenStructures.h"
 #include "IngredientFunctionLibary.h"
 #include "Interaction/GrabbableComponent.h"
 

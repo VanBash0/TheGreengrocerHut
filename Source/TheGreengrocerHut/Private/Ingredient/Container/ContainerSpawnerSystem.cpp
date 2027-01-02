@@ -8,7 +8,6 @@
 #include "Managers/Save/Slots/SaveGameData.h"
 
 #include "IngredientFunctionLibary.h"
-#include "LocalizationDescriptor.h"
 #include "Ingredient/Container/ContainerSpawnerPoint.h"
 #include "Ingredient/Container/BaseContainerActor.h"
 #include "Ingredient/Container/IngredientContainerActor.h"

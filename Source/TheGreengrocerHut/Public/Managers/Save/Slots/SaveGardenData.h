@@ -20,6 +20,9 @@ struct FGardenSaveData
 	int32 GrowDay = 0;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
+	int32 HarvestAmount = 0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
 	bool bWatered = false;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
